@@ -31,9 +31,10 @@ def test_upload_multiple_files(tmp_path):
     csv_file = tmp_path / "test1.csv"
     csv_file.write_text("col1,col2\n1,2")
     
-    # We will simulate excel with a dummy content but right extension
+    # Create a valid minimal XLSX workbook
+    import pandas as pd
     xlsx_file = tmp_path / "test2.xlsx"
-    xlsx_file.write_bytes(b"dummy excel content")
+    pd.DataFrame({"col1": [1], "col2": [2]}).to_excel(xlsx_file, index=False)
     
     with open(csv_file, "rb") as f1, open(xlsx_file, "rb") as f2:
         response = client.post(
@@ -52,17 +53,17 @@ def test_upload_multiple_files(tmp_path):
     assert "test2.xlsx" in filenames
 
 def test_upload_unsupported_file(tmp_path):
-    txt_file = tmp_path / "test.txt"
-    txt_file.write_text("hello world")
-    
-    with open(txt_file, "rb") as f:
+    zip_file = tmp_path / "archive.zip"
+    zip_file.write_bytes(b"PK\x03\x04dummy zip")
+
+    with open(zip_file, "rb") as f:
         response = client.post(
             "/api/datasets/upload",
-            files={"files": ("test.txt", f, "text/plain")}
+            files={"files": ("archive.zip", f, "application/zip")}
         )
-        
+
     assert response.status_code == 400
-    assert "Unsupported file extension" in response.json()["detail"]
+    assert "Unsupported format" in response.json()["detail"]
 
 def test_upload_empty_file(tmp_path):
     empty_file = tmp_path / "empty.csv"

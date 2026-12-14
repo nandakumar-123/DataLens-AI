@@ -3,6 +3,7 @@
 import { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 import { analysisApi, Agent4AnalyzeResponse } from "../../../../lib/api/analysis";
+import { LineageHistoryButton } from "../../../../components/workflow/LineageAuditDrawer";
 import dynamic from "next/dynamic";
 
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
@@ -103,16 +104,17 @@ export default function Agent4Page({ params }: { params: Promise<{ sessionId: st
             </h1>
             <p className="text-gray-500 text-sm mt-1">Agent 4 Analysis & Statistical Verification</p>
           </div>
-          <div className="flex items-center space-x-2 text-xs font-mono text-gray-400">
-            <span className="text-emerald-600 font-medium">Agent 1 ✓</span>
-            <span>→</span>
-            <span className="text-emerald-600 font-medium">Agent 2 ✓</span>
-            <span>→</span>
-            <span className="text-emerald-600 font-medium">Agent 3 ✓</span>
-            <span>→</span>
+          <div className="flex items-center space-x-3 text-xs font-mono text-gray-400">
+            <LineageHistoryButton sessionId={sessionId} />
+            <span className="text-emerald-600 font-medium hidden sm:inline">Agent 1 ✓</span>
+            <span className="hidden sm:inline">→</span>
+            <span className="text-emerald-600 font-medium hidden sm:inline">Agent 2 ✓</span>
+            <span className="hidden sm:inline">→</span>
+            <span className="text-emerald-600 font-medium hidden sm:inline">Agent 3 ✓</span>
+            <span className="hidden sm:inline">→</span>
             <span className="text-blue-600 font-bold bg-blue-50 px-2.5 py-1 rounded border border-blue-200">Agent 4 ●</span>
-            <span>→</span>
-            <span className="text-gray-400">Agent 5</span>
+            <span className="hidden sm:inline">→</span>
+            <span className="text-gray-400 hidden sm:inline">Agent 5</span>
           </div>
         </div>
 
@@ -141,9 +143,22 @@ export default function Agent4Page({ params }: { params: Promise<{ sessionId: st
         {/* AI Summary */}
         <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-6 mb-8 relative overflow-hidden shadow-sm">
           <div className="absolute top-0 left-0 w-1.5 h-full bg-blue-600"></div>
-          <h2 className="text-lg font-semibold text-blue-950 mb-2 flex items-center">
-            <span className="mr-2">✨</span> AI Statistical Summary
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 className="text-lg font-semibold text-blue-950 flex items-center">
+              <span className="mr-2">✨</span> AI Statistical Summary
+            </h2>
+            {results.ai_verification && results.ai_verification.checked_numbers > 0 && (
+              <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                results.ai_verification.verified
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}>
+                {results.ai_verification.verified
+                  ? `✓ Numeric Grounding Verified (${results.ai_verification.checked_numbers} stats checked)`
+                  : `⚠ Check AI figures: ${results.ai_verification.unmatched_numbers.join(', ')}`}
+              </span>
+            )}
+          </div>
           <p className="text-gray-700 text-sm leading-relaxed whitespace-pre-wrap">{results.ai_summary}</p>
         </div>
 
@@ -300,6 +315,93 @@ export default function Agent4Page({ params }: { params: Promise<{ sessionId: st
             )}
           </div>
         </div>
+
+        {/* Automatic Anomaly & Pattern Discovery */}
+        {results.discovery && (
+          <div className="space-y-8 mb-8">
+            <h2 className="text-xl font-semibold text-gray-900">Automatic Anomaly & Pattern Discovery</h2>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Multivariate Anomalies */}
+              <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-md font-bold text-gray-900">Multivariate Anomalies (Isolation Forest)</h3>
+                    <p className="text-xs text-gray-500">
+                      Scanned {results.discovery.multivariate_anomalies?.rows_scanned || 0} rows across {results.discovery.multivariate_anomalies?.features_used?.length || 0} features
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                    {results.discovery.multivariate_anomalies?.total_flagged || 0} flagged ({results.discovery.multivariate_anomalies?.anomaly_rate_pct || 0}%)
+                  </span>
+                </div>
+
+                {(results.discovery.multivariate_anomalies?.top_anomalies || []).length > 0 ? (
+                  <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                    {results.discovery.multivariate_anomalies!.top_anomalies.map((anom, idx) => (
+                      <div key={idx} className="p-3 rounded-lg bg-amber-50/40 border border-amber-200/70 text-xs space-y-1">
+                        <div className="flex items-center justify-between font-bold text-gray-900">
+                          <span>Row #{anom.row_index}</span>
+                          <span className="text-amber-800 font-mono">{anom.severity} ({anom.anomaly_score})</span>
+                        </div>
+                        <ul className="text-gray-600 list-disc pl-4 space-y-0.5">
+                          {anom.reasons.map((r, rIdx) => (
+                            <li key={rIdx}>{r}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500 bg-gray-50 p-4 rounded-lg text-center">No strong multivariate anomalies detected.</p>
+                )}
+              </div>
+
+              {/* Subgroup Pattern Rules */}
+              <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-4">
+                <div>
+                  <h3 className="text-md font-bold text-gray-900">Discovered Segment & Pattern Rules</h3>
+                  <p className="text-xs text-gray-500">High-contrast subgroups extracted deterministically via bounded Decision Tree</p>
+                </div>
+
+                {(results.discovery.pattern_rules || []).length > 0 ? (
+                  <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                    {results.discovery.pattern_rules!.map((rule, idx) => (
+                      <div key={idx} className="p-3 rounded-lg bg-indigo-50/40 border border-indigo-100 text-xs space-y-1">
+                        <div className="flex items-center justify-between font-bold text-indigo-950">
+                          <span>{rule.metric}</span>
+                          <span className="font-mono text-indigo-700">{rule.support_rows} rows{rule.lift ? ` · ${rule.lift}x lift` : ''}</span>
+                        </div>
+                        <p className="text-gray-700 leading-relaxed">{rule.summary}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500 bg-gray-50 p-4 rounded-lg text-center">No high-contrast subgroup rules exceeded threshold.</p>
+                )}
+              </div>
+            </div>
+
+            {/* Time Trends */}
+            {(results.discovery.time_trends || []).length > 0 && (
+              <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-3">
+                <h3 className="text-md font-bold text-gray-900">Temporal Trends & Spike Checks</h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {results.discovery.time_trends!.map((tr, idx) => (
+                    <div key={idx} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+                      <div className="font-bold text-slate-900">{tr.metric} <span className="text-slate-400 font-normal">over {tr.date_column}</span></div>
+                      <div className="flex justify-between">
+                        <span className="capitalize font-semibold text-indigo-700">Trend: {tr.direction}</span>
+                        <span className="font-mono text-slate-600">ρ={tr.spearman_rho}</span>
+                      </div>
+                      <div className="text-slate-500">Spike periods (&gt;2.5σ): {tr.spike_periods_count}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Navigation Footer */}

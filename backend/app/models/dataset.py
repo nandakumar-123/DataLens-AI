@@ -8,6 +8,7 @@ class AnalysisSession(Base):
     __tablename__ = "analysis_sessions"
 
     id = Column(String, primary_key=True, index=True, default=lambda: str(uuid.uuid4()))
+    owner_token = Column(String, nullable=True, index=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     status = Column(String, default="created")
     combined_dataset_path = Column(String, nullable=True)
@@ -33,12 +34,15 @@ class AnalysisSession(Base):
     agent8_state_json = Column(String, nullable=True) # stores ai insights, recommendations, final dashboard state
     
     datasets = relationship("DatasetMetadata", back_populates="session")
+    versions = relationship("DatasetVersion", back_populates="session", order_by="DatasetVersion.version_number")
+    audit_logs = relationship("AuditLog", back_populates="session", order_by="AuditLog.created_at")
+
 
 class DatasetMetadata(Base):
     __tablename__ = "dataset_metadata"
 
     id = Column(String, primary_key=True, index=True, default=lambda: str(uuid.uuid4()))
-    session_id = Column(String, ForeignKey("analysis_sessions.id"))
+    session_id = Column(String, ForeignKey("analysis_sessions.id"), index=True)
     original_filename = Column(String, index=True)
     internal_path = Column(String)
     file_size_bytes = Column(Integer)
@@ -46,3 +50,47 @@ class DatasetMetadata(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     
     session = relationship("AnalysisSession", back_populates="datasets")
+
+
+class DatasetVersion(Base):
+    __tablename__ = "dataset_versions"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: str(uuid.uuid4()))
+    session_id = Column(String, ForeignKey("analysis_sessions.id"), index=True)
+    version_number = Column(Integer, nullable=False)
+    file_path = Column(String, nullable=False)
+    file_hash = Column(String, nullable=True)
+    operation = Column(String, nullable=False)
+    quality_score = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    session = relationship("AnalysisSession", back_populates="versions")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: str(uuid.uuid4()))
+    session_id = Column(String, ForeignKey("analysis_sessions.id"), index=True)
+    agent_name = Column(String, nullable=False, index=True)
+    action = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    result_hash = Column(String, nullable=True)
+    details_json = Column(String, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    session = relationship("AnalysisSession", back_populates="audit_logs")
+
+
+class DatabaseConnection(Base):
+    __tablename__ = "database_connections"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: str(uuid.uuid4()))
+    owner_token = Column(String, nullable=False, index=True)
+    db_type = Column(String, nullable=False)  # mysql, postgresql, mongodb
+    display_label = Column(String, nullable=False)  # safe label without password
+    encrypted_config = Column(String, nullable=False)
+    selected_database = Column(String, nullable=True)
+    status = Column(String, default="connected")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

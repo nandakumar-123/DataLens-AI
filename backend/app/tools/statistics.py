@@ -62,8 +62,9 @@ def calculate_categorical_stats(df: pd.DataFrame, categorical_cols: List[str]) -
 def calculate_correlations(df: pd.DataFrame, numeric_cols: List[str]) -> Dict[str, Any]:
     if len(numeric_cols) < 2:
         return {"matrix": [], "strongest_positive": [], "strongest_negative": []}
-        
-    df_num = df[numeric_cols].dropna()
+
+    work = df[numeric_cols].sample(n=25000, random_state=42) if len(df) > 25000 else df[numeric_cols]
+    df_num = work.dropna()
     if len(df_num) < 3:
         return {"matrix": [], "strongest_positive": [], "strongest_negative": []}
         
@@ -101,6 +102,7 @@ def calculate_correlations(df: pd.DataFrame, numeric_cols: List[str]) -> Dict[st
 
 def run_hypothesis_tests(df: pd.DataFrame, numeric_cols: List[str], cat_cols: List[str], alpha: float = 0.05) -> List[Dict[str, Any]]:
     tests = []
+    df = df.sample(n=25000, random_state=42) if len(df) > 25000 else df
     
     # Limit tests to avoid combinatorial explosion
     # 1. T-test / ANOVA (Numerical vs Categorical)

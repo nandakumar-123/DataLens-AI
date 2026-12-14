@@ -25,7 +25,7 @@ def mock_upload_for_combine(tmp_path):
         )
     return response.json()["session_id"]
 
-@patch("app.api.analysis.generate_combination_plan")
+@patch("app.api.routes.agent1.generate_combination_plan")
 def test_combination_plan_generation(mock_generate, mock_upload_for_combine):
     session_id = mock_upload_for_combine
     

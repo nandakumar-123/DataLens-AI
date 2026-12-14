@@ -1,5 +1,4 @@
 import json
-import httpx
 import logging
 from typing import Dict, Any, List, Optional
 
@@ -266,7 +265,8 @@ async def recommend_relationship(profiles: List[Dict[str, Any]], relationships: 
             messages=messages,
             temperature=0.0,
             response_format={"type": "json_object"},
-            timeout=30.0
+            timeout=30.0,
+            preferred_provider="gemini",
         )
         result_json = json.loads(result_text)
         if warnings:

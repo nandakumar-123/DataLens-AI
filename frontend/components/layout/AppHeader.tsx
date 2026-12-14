@@ -1,12 +1,16 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { datasetsApi, RecentSessionItem } from '../../lib/api/datasets';
+import { LineageHistoryButton } from '../workflow/LineageAuditDrawer';
+import { DataLensLogo } from '../brand/DataLensLogo';
 
 export function AppHeader() {
   const router = useRouter();
+  const params = useParams();
+  const activeSessionId = typeof params?.sessionId === 'string' ? params.sessionId : '';
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [sessions, setSessions] = useState<RecentSessionItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -23,11 +27,10 @@ export function AppHeader() {
     }
   };
 
-  useEffect(() => {
-    if (isDrawerOpen) {
-      loadSessions();
-    }
-  }, [isDrawerOpen]);
+  const handleOpenHistory = () => {
+    setIsDrawerOpen(true);
+    void loadSessions();
+  };
 
   const getStatusBadge = (status: string) => {
     if (status.includes('completed') || status.includes('agent_8')) {
@@ -49,9 +52,8 @@ export function AppHeader() {
           <div className="flex justify-between h-16 items-center">
             
             <div className="flex items-center space-x-6">
-              <Link href="/" className="flex flex-col group">
-                <span className="text-xl font-black text-gray-900 tracking-tight group-hover:text-indigo-600 transition-colors">DataLens AI</span>
-                <span className="text-[11px] font-bold text-indigo-600 tracking-wider uppercase">8-Agent Data Science Platform</span>
+              <Link href="/" className="group">
+                <DataLensLogo size="sm" showTagline={true} />
               </Link>
               
               <nav className="hidden md:flex items-center space-x-4 pl-4 border-l border-slate-200">
@@ -61,9 +63,12 @@ export function AppHeader() {
             </div>
 
             <div className="flex items-center space-x-3">
+              {activeSessionId && (
+                <LineageHistoryButton sessionId={activeSessionId} />
+              )}
               {/* Session History Button */}
               <button
-                onClick={() => setIsDrawerOpen(true)}
+                onClick={handleOpenHistory}
                 className="flex items-center space-x-2 px-3.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 shadow-xs transition-all active:scale-95"
               >
                 <svg className="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">

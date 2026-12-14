@@ -56,7 +56,8 @@ def generate_pdf(report_data: Dict[str, Any]) -> io.BytesIO:
     pdf.set_font("Arial", 'B', 14)
     pdf.cell(0, 10, "Executive Summary", 0, 1)
     pdf.set_font("Arial", size=12)
-    pdf.multi_cell(0, 8, clean_text(insights.get("executive_summary", "")))
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(pdf.epw, 8, clean_text(insights.get("executive_summary", "")))
     pdf.ln(10)
     
     # KPIs
@@ -100,7 +101,8 @@ def generate_pdf(report_data: Dict[str, Any]) -> io.BytesIO:
         pdf.cell(0, 10, "Key Findings", 0, 1)
         pdf.set_font("Arial", size=12)
         for i, f in enumerate(findings):
-            pdf.multi_cell(0, 8, f"{i+1}. {clean_text(f)}")
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.epw, 8, f"{i+1}. {clean_text(f)}")
         pdf.ln(10)
         
     # ML Results
@@ -122,14 +124,16 @@ def generate_pdf(report_data: Dict[str, Any]) -> io.BytesIO:
         pdf.cell(0, 10, "Actionable Recommendations", 0, 1)
         pdf.set_font("Arial", size=12)
         for i, r in enumerate(recs):
-            pdf.multi_cell(0, 8, f"- {clean_text(r)}")
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.epw, 8, f"- {clean_text(r)}")
         pdf.ln(10)
         
     # Conclusion
     pdf.set_font("Arial", 'B', 14)
     pdf.cell(0, 10, "Conclusion", 0, 1)
     pdf.set_font("Arial", size=12)
-    pdf.multi_cell(0, 8, clean_text(insights.get("conclusion", "")))
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(pdf.epw, 8, clean_text(insights.get("conclusion", "")))
 
     # Custom Slides (from Chat)
     custom_slides = report_data.get("custom_slides", [])
@@ -146,9 +150,11 @@ def generate_pdf(report_data: Dict[str, Any]) -> io.BytesIO:
             content = c_slide.get("content", "")
             if isinstance(content, list):
                 for pt in content:
-                    pdf.multi_cell(0, 8, f"- {clean_text(pt)}")
+                    pdf.set_x(pdf.l_margin)
+                    pdf.multi_cell(pdf.epw, 8, f"- {clean_text(pt)}")
             else:
-                pdf.multi_cell(0, 8, clean_text(content))
+                pdf.set_x(pdf.l_margin)
+                pdf.multi_cell(pdf.epw, 8, clean_text(content))
             pdf.ln(10)
 
     # output() in fpdf2 returns bytearray when no filename is specified

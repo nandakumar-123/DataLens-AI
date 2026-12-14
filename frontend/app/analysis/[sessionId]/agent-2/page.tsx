@@ -8,7 +8,7 @@ import { AgentDetailPanel } from '../../../../components/workflow/AgentDetailPan
 import { Button } from '../../../../components/ui/Button';
 import { Card, CardContent } from '../../../../components/ui/Card';
 import { mockAgents, mockEvents } from '../../../../lib/mock/workflow';
-import { analysisApi, Agent2AnalyzeResponse, CleanDecisions } from '../../../../lib/api/analysis';
+import { analysisApi, Agent2AnalyzeResponse, CleanDecisions, PreviewCleanResponse } from '../../../../lib/api/analysis';
 
 export default function Agent2ExecutionPage() {
   const params = useParams();
@@ -19,11 +19,15 @@ export default function Agent2ExecutionPage() {
   const [data, setData] = useState<Agent2AnalyzeResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [isCleaning, setIsCleaning] = useState(false);
+  const [previewResult, setPreviewResult] = useState<PreviewCleanResponse | null>(null);
+  const [isPreviewing, setIsPreviewing] = useState(false);
 
   const [decisions, setDecisions] = useState<CleanDecisions>({
     duplicates: 'keep',
     missing: {},
-    outliers: {}
+    outliers: {},
+    normalize_text: {},
+    coerce_types: {},
   });
 
   const [agents, setAgents] = useState(
@@ -49,7 +53,7 @@ export default function Agent2ExecutionPage() {
           
           // Pre-fill decisions with AI recommendations
           const recs = res.recommendations?.recommendations || {};
-          const newDecisions: CleanDecisions = { duplicates: 'keep', missing: {}, outliers: {} };
+          const newDecisions: CleanDecisions = { duplicates: 'keep', missing: {}, outliers: {}, normalize_text: {}, coerce_types: {} };
           
           if (recs.duplicates?.method) {
             newDecisions.duplicates = String(recs.duplicates.method).toLowerCase();
@@ -89,9 +93,23 @@ export default function Agent2ExecutionPage() {
     }
   };
 
+  const handlePreview = async () => {
+    setIsPreviewing(true);
+    setErrorMessage('');
+    try {
+      const res = await analysisApi.previewAgent2Clean(sessionId, decisions);
+      setPreviewResult(res);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Preview failed.');
+    } finally {
+      setIsPreviewing(false);
+    }
+  };
+
   const handleClean = async () => {
     setIsCleaning(true);
     setErrorMessage('');
+    setPreviewResult(null);
     try {
       const res = await analysisApi.runAgent2Clean(sessionId, decisions);
       if (res.status === 'agent_2_completed') {
@@ -177,6 +195,98 @@ export default function Agent2ExecutionPage() {
                 <p className="text-indigo-900">{data?.recommendations?.ai_summary}</p>
               </CardContent>
             </Card>
+
+            {/* 5-Dimension Quality Breakdown */}
+            {data?.report?.dimensions && (
+              <Card>
+                <CardContent className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold text-gray-600 uppercase tracking-wider">Data Quality Intelligence Breakdown</h3>
+                    {data?.report?.intelligence?.near_duplicate_rows > 0 && (
+                      <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                        +{data.report.intelligence.near_duplicate_rows} near-duplicate rows detected
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    {Object.entries(data.report.dimensions).map(([dim, val]: [string, any]) => (
+                      <div key={dim} className="p-3 rounded-xl bg-gray-50 border border-gray-200/80">
+                        <div className="text-[11px] font-bold uppercase text-gray-500">{dim.replace('_', ' ')}</div>
+                        <div className={`text-xl font-black mt-0.5 ${Number(val) >= 90 ? 'text-emerald-600' : Number(val) >= 70 ? 'text-amber-600' : 'text-red-600'}`}>
+                          {val}%
+                        </div>
+                        <div className="w-full h-1.5 bg-gray-200 rounded-full mt-1.5 overflow-hidden">
+                          <div className={`h-full rounded-full ${Number(val) >= 90 ? 'bg-emerald-500' : Number(val) >= 70 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${Math.min(100, Math.max(4, Number(val)))}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {data?.report?.intelligence?.semantic_types && (
+                    <div className="pt-2 flex flex-wrap gap-1.5">
+                      {Object.entries(data.report.intelligence.semantic_types).slice(0, 12).map(([col, stype]: [string, any]) => (
+                        <span key={col} className="text-[11px] px-2 py-0.5 rounded-md bg-white border border-gray-200 text-gray-700">
+                          <span className="font-mono font-semibold">{col}</span>: <span className="text-indigo-600 font-medium">{String(stype)}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Consistency & Semantic Coercion Toggles */}
+            {(Object.keys(data?.report?.intelligence?.consistency_issues || {}).length > 0 ||
+              Object.keys(data?.report?.intelligence?.validity_issues || {}).some(k => data?.report?.intelligence?.validity_issues?.[k]?.recommended_coercion)) && (
+              <Card>
+                <CardContent className="p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-gray-800">Semantic & Consistency Cleanups (Optional)</h3>
+                  {Object.entries(data?.report?.intelligence?.consistency_issues || {}).map(([col, info]: [string, any]) => (
+                    <div key={`norm-${col}`} className="flex items-center justify-between text-xs p-3 rounded-lg bg-gray-50 border border-gray-200">
+                      <div>
+                        <span className="font-mono font-bold text-gray-900">{col}</span>
+                        <span className="text-gray-500 ml-2">
+                          ({info.raw_variants} variants collapse to {info.normalized_variants} when normalized)
+                        </span>
+                      </div>
+                      <label className="inline-flex items-center gap-2 font-semibold text-indigo-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={decisions.normalize_text?.[col] === 'trim_case'}
+                          onChange={(e) => setDecisions({
+                            ...decisions,
+                            normalize_text: { ...(decisions.normalize_text || {}), [col]: e.target.checked ? 'trim_case' : 'keep' },
+                          })}
+                          className="rounded border-gray-300 text-indigo-600"
+                        />
+                        <span>Normalize Trim & Case</span>
+                      </label>
+                    </div>
+                  ))}
+                  {Object.entries(data?.report?.intelligence?.validity_issues || {})
+                    .filter(([, info]: [string, any]) => Boolean(info?.recommended_coercion))
+                    .map(([col, info]: [string, any]) => (
+                      <div key={`coerce-${col}`} className="flex items-center justify-between text-xs p-3 rounded-lg bg-gray-50 border border-gray-200">
+                        <div>
+                          <span className="font-mono font-bold text-gray-900">{col}</span>
+                          <span className="text-gray-500 ml-2">{info.reason}</span>
+                        </div>
+                        <label className="inline-flex items-center gap-2 font-semibold text-indigo-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={decisions.coerce_types?.[col] === info.recommended_coercion}
+                            onChange={(e) => setDecisions({
+                              ...decisions,
+                              coerce_types: { ...(decisions.coerce_types || {}), [col]: e.target.checked ? info.recommended_coercion : 'keep' },
+                            })}
+                            className="rounded border-gray-300 text-indigo-600"
+                          />
+                          <span>Convert to {info.recommended_coercion}</span>
+                        </label>
+                      </div>
+                    ))}
+                </CardContent>
+              </Card>
+            )}
 
             <div className="space-y-4">
               <h3 className="text-xl font-bold text-gray-900 border-b pb-2">Human Approval Required</h3>
@@ -287,8 +397,48 @@ export default function Agent2ExecutionPage() {
               )}
             </div>
 
-            <div className="flex justify-between items-center pt-8 border-t border-gray-200">
-              <Button variant="ghost">Cancel</Button>
+            {previewResult && (
+              <Card className="border-indigo-200 bg-indigo-50/40">
+                <CardContent className="p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h4 className="text-sm font-bold text-indigo-950">Simulated Cleaning Impact Preview</h4>
+                    <div className="flex items-center gap-4 text-xs font-semibold">
+                      <span>Score: {previewResult.score_before} &rarr; <strong className="text-emerald-700">{previewResult.score_after}</strong> ({previewResult.score_delta >= 0 ? `+${previewResult.score_delta}` : previewResult.score_delta})</span>
+                      <span>Rows: {previewResult.rows_before} &rarr; <strong>{previewResult.rows_after}</strong> ({previewResult.rows_removed} removed)</span>
+                    </div>
+                  </div>
+                  {previewResult.sample_changes.length > 0 && (
+                    <div className="overflow-x-auto bg-white rounded-lg border border-indigo-100">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-indigo-50/60 text-gray-600 uppercase">
+                          <tr>
+                            <th className="px-3 py-2">Row #</th>
+                            <th className="px-3 py-2">Column</th>
+                            <th className="px-3 py-2">Before</th>
+                            <th className="px-3 py-2">After</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {previewResult.sample_changes.map((c, idx) => (
+                            <tr key={idx}>
+                              <td className="px-3 py-1.5 font-mono text-gray-500">{c.row_index}</td>
+                              <td className="px-3 py-1.5 font-mono font-semibold text-gray-800">{c.column}</td>
+                              <td className="px-3 py-1.5 text-red-600">{c.before ?? 'null'}</td>
+                              <td className="px-3 py-1.5 text-emerald-700 font-semibold">{c.after ?? 'null'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            <div className="flex flex-wrap justify-between items-center gap-3 pt-8 border-t border-gray-200">
+              <Button variant="ghost" onClick={handlePreview} disabled={isPreviewing || isCleaning}>
+                {isPreviewing ? 'Simulating Preview...' : 'Preview Impact Before Apply'}
+              </Button>
               <Button variant="primary" onClick={handleClean} disabled={isCleaning}>
                 {isCleaning ? 'Applying Cleaning...' : 'Apply Approved Changes &rarr;'}
               </Button>

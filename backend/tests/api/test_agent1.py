@@ -27,7 +27,7 @@ def mock_upload(tmp_path):
         )
     return response.json()["session_id"]
 
-@patch("app.api.analysis.recommend_relationship")
+@patch("app.api.routes.agent1.recommend_relationship")
 def test_agent1_profile(mock_recommend, mock_upload):
     session_id = mock_upload
     

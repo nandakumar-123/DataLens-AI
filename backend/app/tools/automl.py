@@ -4,16 +4,17 @@ import time
 import joblib
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional
 
 from sklearn.model_selection import StratifiedKFold, KFold, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.preprocessing import StandardScaler, RobustScaler, OneHotEncoder, LabelEncoder
 from sklearn.compose import ColumnTransformer
+from sklearn.inspection import permutation_importance
 
 # Classification Metrics
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix, roc_curve
 # Regression Metrics
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 # Unsupervised Metrics
@@ -26,25 +27,19 @@ from sklearn.ensemble import (
     RandomForestClassifier, RandomForestRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor,
     GradientBoostingClassifier, GradientBoostingRegressor,
-    HistGradientBoostingClassifier, HistGradientBoostingRegressor
+    HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+    VotingClassifier, VotingRegressor,
+    IsolationForest,
 )
-from sklearn.svm import SVC, SVR
+from sklearn.svm import SVC, SVR, OneClassSVM
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.naive_bayes import GaussianNB
 
-# Clustering
-from sklearn.cluster import KMeans, MiniBatchKMeans, DBSCAN, AgglomerativeClustering, SpectralClustering
+# Clustering & Dimensionality Reduction
+from sklearn.cluster import KMeans, MiniBatchKMeans, DBSCAN, AgglomerativeClustering
 from sklearn.mixture import GaussianMixture
-
-# Dimensionality Reduction
 from sklearn.decomposition import PCA, TruncatedSVD
 
-# Anomaly Detection
-from sklearn.ensemble import IsolationForest
-from sklearn.svm import OneClassSVM
-from sklearn.neighbors import LocalOutlierFactor
-
-# Try importing external libraries gracefully
 try:
     from xgboost import XGBClassifier, XGBRegressor
     HAS_XGB = True
@@ -57,6 +52,7 @@ try:
 except ImportError:
     HAS_LGBM = False
 
+
 def get_compatible_models(learning_type: str, problem_type: str = None) -> List[str]:
     """Returns a list of compatible model names based on learning and problem types."""
     models = []
@@ -66,229 +62,325 @@ def get_compatible_models(learning_type: str, problem_type: str = None) -> List[
             if HAS_XGB:
                 models.append("XGBoost")
             models.extend([
-                "Random Forest", "Gradient Boosting", "HistGradientBoosting", 
-                "Logistic Regression", "Decision Tree", "Extra Trees", 
-                "SVM", "KNN", "Naive Bayes"
+                "Random Forest", "Gradient Boosting", "HistGradientBoosting",
+                "Logistic Regression", "Decision Tree", "Extra Trees",
+                "SVM", "KNN", "Naive Bayes",
             ])
             if HAS_LGBM:
                 models.append("LightGBM")
-        else: # regression
+        else:
             models = []
             if HAS_XGB:
                 models.append("XGBoost Regressor")
             models.extend([
-                "Random Forest Regressor", "Gradient Boosting Regressor", 
-                "HistGradientBoosting Regressor", "Linear Regression", "Ridge", "Lasso", 
-                "Elastic Net", "Decision Tree Regressor", "Extra Trees Regressor", 
-                "SVR", "KNN Regressor"
+                "Random Forest Regressor", "Gradient Boosting Regressor",
+                "HistGradientBoosting Regressor", "Linear Regression", "Ridge", "Lasso",
+                "Elastic Net", "Decision Tree Regressor", "Extra Trees Regressor",
+                "SVR", "KNN Regressor",
             ])
             if HAS_LGBM:
                 models.append("LightGBM Regressor")
     elif learning_type == "unsupervised":
         models = [
             "K-Means", "Mini-Batch K-Means", "DBSCAN", "Agglomerative Clustering", "Gaussian Mixture",
-            "PCA", "Truncated SVD", "Isolation Forest", "One-Class SVM"
+            "PCA", "Truncated SVD", "Isolation Forest", "One-Class SVM",
         ]
     return models
 
-def get_model_instance(model_name: str, random_state: int = 42):
-    """Instantiates a model based on its name."""
+
+def get_model_instance(model_name: str, random_state: int = 42, class_weight: Optional[str] = None):
+    """Instantiates a CPU/RAM-safe (n_jobs=1) model based on its name."""
     mapping = {
         # Classification
-        "Logistic Regression": LogisticRegression(random_state=random_state, max_iter=1000),
-        "Decision Tree": DecisionTreeClassifier(random_state=random_state),
-        "Random Forest": RandomForestClassifier(random_state=random_state),
-        "Extra Trees": ExtraTreesClassifier(random_state=random_state),
+        "Logistic Regression": LogisticRegression(random_state=random_state, max_iter=1000, class_weight=class_weight),
+        "Decision Tree": DecisionTreeClassifier(random_state=random_state, class_weight=class_weight),
+        "Random Forest": RandomForestClassifier(random_state=random_state, n_jobs=1, class_weight=class_weight),
+        "Extra Trees": ExtraTreesClassifier(random_state=random_state, n_jobs=1, class_weight=class_weight),
         "Gradient Boosting": GradientBoostingClassifier(random_state=random_state),
-        "HistGradientBoosting": HistGradientBoostingClassifier(random_state=random_state),
-        "SVM": SVC(random_state=random_state, probability=True),
-        "KNN": KNeighborsClassifier(),
+        "HistGradientBoosting": HistGradientBoostingClassifier(random_state=random_state, class_weight=class_weight),
+        "SVM": SVC(random_state=random_state, probability=True, class_weight=class_weight),
+        "KNN": KNeighborsClassifier(n_jobs=1),
         "Naive Bayes": GaussianNB(),
-        
+
         # Regression
         "Linear Regression": LinearRegression(),
         "Ridge": Ridge(random_state=random_state),
         "Lasso": Lasso(random_state=random_state),
         "Elastic Net": ElasticNet(random_state=random_state),
         "Decision Tree Regressor": DecisionTreeRegressor(random_state=random_state),
-        "Random Forest Regressor": RandomForestRegressor(random_state=random_state),
-        "Extra Trees Regressor": ExtraTreesRegressor(random_state=random_state),
+        "Random Forest Regressor": RandomForestRegressor(random_state=random_state, n_jobs=1),
+        "Extra Trees Regressor": ExtraTreesRegressor(random_state=random_state, n_jobs=1),
         "Gradient Boosting Regressor": GradientBoostingRegressor(random_state=random_state),
         "HistGradientBoosting Regressor": HistGradientBoostingRegressor(random_state=random_state),
         "SVR": SVR(),
-        "KNN Regressor": KNeighborsRegressor(),
-        
+        "KNN Regressor": KNeighborsRegressor(n_jobs=1),
+
         # Unsupervised Clustering
-        "K-Means": KMeans(random_state=random_state, n_init='auto'),
-        "Mini-Batch K-Means": MiniBatchKMeans(random_state=random_state, n_init='auto'),
+        "K-Means": KMeans(random_state=random_state, n_init="auto"),
+        "Mini-Batch K-Means": MiniBatchKMeans(random_state=random_state, n_init="auto"),
         "DBSCAN": DBSCAN(),
         "Agglomerative Clustering": AgglomerativeClustering(),
         "Gaussian Mixture": GaussianMixture(random_state=random_state),
-        
+
         # Dim Reduction
         "PCA": PCA(random_state=random_state),
         "Truncated SVD": TruncatedSVD(random_state=random_state),
-        
+
         # Anomaly Detection
-        "Isolation Forest": IsolationForest(random_state=random_state),
-        "One-Class SVM": OneClassSVM()
+        "Isolation Forest": IsolationForest(random_state=random_state, n_jobs=1),
+        "One-Class SVM": OneClassSVM(),
     }
-    
+
     if HAS_XGB:
-        mapping["XGBoost"] = XGBClassifier(random_state=random_state, eval_metric='logloss')
-        mapping["XGBoost Classifier"] = XGBClassifier(random_state=random_state, eval_metric='logloss')
-        mapping["XGBClassifier"] = XGBClassifier(random_state=random_state, eval_metric='logloss')
-        mapping["XGBoost Regressor"] = XGBRegressor(random_state=random_state)
-        mapping["XGBoostRegressor"] = XGBRegressor(random_state=random_state)
-        mapping["XGBRegressor"] = XGBRegressor(random_state=random_state)
+        mapping["XGBoost"] = XGBClassifier(random_state=random_state, eval_metric="logloss", n_jobs=1)
+        mapping["XGBoost Classifier"] = XGBClassifier(random_state=random_state, eval_metric="logloss", n_jobs=1)
+        mapping["XGBClassifier"] = XGBClassifier(random_state=random_state, eval_metric="logloss", n_jobs=1)
+        mapping["XGBoost Regressor"] = XGBRegressor(random_state=random_state, n_jobs=1)
+        mapping["XGBoostRegressor"] = XGBRegressor(random_state=random_state, n_jobs=1)
+        mapping["XGBRegressor"] = XGBRegressor(random_state=random_state, n_jobs=1)
     if HAS_LGBM:
-        mapping["LightGBM"] = LGBMClassifier(random_state=random_state)
-        mapping["LightGBM Classifier"] = LGBMClassifier(random_state=random_state)
-        mapping["LGBMClassifier"] = LGBMClassifier(random_state=random_state)
-        mapping["LightGBM Regressor"] = LGBMRegressor(random_state=random_state)
-        mapping["LightGBMRegressor"] = LGBMRegressor(random_state=random_state)
-        mapping["LGBMRegressor"] = LGBMRegressor(random_state=random_state)
-        
+        mapping["LightGBM"] = LGBMClassifier(random_state=random_state, n_jobs=1, verbose=-1)
+        mapping["LightGBM Classifier"] = LGBMClassifier(random_state=random_state, n_jobs=1, verbose=-1)
+        mapping["LGBMClassifier"] = LGBMClassifier(random_state=random_state, n_jobs=1, verbose=-1)
+        mapping["LightGBM Regressor"] = LGBMRegressor(random_state=random_state, n_jobs=1, verbose=-1)
+        mapping["LightGBMRegressor"] = LGBMRegressor(random_state=random_state, n_jobs=1, verbose=-1)
+        mapping["LGBMRegressor"] = LGBMRegressor(random_state=random_state, n_jobs=1, verbose=-1)
+
     return mapping.get(model_name)
 
-def build_preprocessor(df: pd.DataFrame, features: List[str]) -> ColumnTransformer:
-    numeric_features = df[features].select_dtypes(include=['int64', 'float64']).columns.tolist()
-    categorical_features = df[features].select_dtypes(exclude=['int64', 'float64']).columns.tolist()
 
+def build_preprocessor(
+    df: pd.DataFrame,
+    features: List[str],
+    numeric_scaler: str = "standard",
+) -> ColumnTransformer:
+    # Include all numeric dtypes (int32, int64, float32, float64, nullable numeric) while excluding booleans
+    numeric_features = [
+        c for c in df[features].select_dtypes(include="number").columns.tolist()
+        if not pd.api.types.is_bool_dtype(df[c])
+    ]
+    categorical_features = [c for c in features if c not in numeric_features]
+
+    scaler = RobustScaler() if numeric_scaler == "robust" else StandardScaler()
     numeric_transformer = Pipeline(steps=[
-        ('imputer', SimpleImputer(strategy='median')),
-        ('scaler', StandardScaler())
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", scaler),
     ])
 
     categorical_transformer = Pipeline(steps=[
-        ('imputer', SimpleImputer(strategy='most_frequent')),
-        ('onehot', OneHotEncoder(handle_unknown='ignore', sparse_output=False))
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        # Bounded categories protect laptop RAM on high-cardinality text columns
+        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False, max_categories=25)),
     ])
 
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ('num', numeric_transformer, numeric_features),
-            ('cat', categorical_transformer, categorical_features)
-        ])
-    return preprocessor
+    transformers = []
+    if numeric_features:
+        transformers.append(("num", numeric_transformer, numeric_features))
+    if categorical_features:
+        transformers.append(("cat", categorical_transformer, categorical_features))
+
+    return ColumnTransformer(transformers=transformers, remainder="drop")
+
 
 def evaluate_classification(y_true, y_pred, y_prob) -> Dict[str, Any]:
     metrics = {
         "accuracy": float(accuracy_score(y_true, y_pred)),
-        "precision": float(precision_score(y_true, y_pred, average='weighted', zero_division=0)),
-        "recall": float(recall_score(y_true, y_pred, average='weighted', zero_division=0)),
-        "f1": float(f1_score(y_true, y_pred, average='weighted', zero_division=0))
+        "precision": float(precision_score(y_true, y_pred, average="weighted", zero_division=0)),
+        "recall": float(recall_score(y_true, y_pred, average="weighted", zero_division=0)),
+        "f1": float(f1_score(y_true, y_pred, average="weighted", zero_division=0)),
     }
-    
+
     try:
         if y_prob is not None:
             if len(np.unique(y_true)) == 2:
                 metrics["roc_auc"] = float(roc_auc_score(y_true, y_prob[:, 1]))
+                fpr, tpr, _ = roc_curve(y_true, y_prob[:, 1])
+                step = max(1, len(fpr) // 35)
+                idxs = list(range(0, len(fpr), step))
+                if idxs[-1] != len(fpr) - 1:
+                    idxs.append(len(fpr) - 1)
+                metrics["roc_curve"] = [
+                    {"fpr": round(float(fpr[i]), 4), "tpr": round(float(tpr[i]), 4)}
+                    for i in idxs
+                ]
             else:
-                metrics["roc_auc"] = float(roc_auc_score(y_true, y_prob, multi_class='ovr'))
-    except:
+                metrics["roc_auc"] = float(roc_auc_score(y_true, y_prob, multi_class="ovr"))
+    except Exception:
         pass
-        
+
     metrics["confusion_matrix"] = confusion_matrix(y_true, y_pred).tolist()
     return metrics
 
+
 def evaluate_regression(y_true, y_pred) -> Dict[str, Any]:
+    y_t = np.asarray(y_true, dtype=float)
+    y_p = np.asarray(y_pred, dtype=float)
+    mse = float(mean_squared_error(y_t, y_p))
+    residuals = y_t - y_p
+
+    # Sample up to 120 points for Predicted vs Actual scatter
+    n = len(y_t)
+    if n > 120:
+        idxs = np.linspace(0, n - 1, 120, dtype=int)
+    else:
+        idxs = np.arange(n)
+    residual_points = [
+        {
+            "actual": round(float(y_t[i]), 4),
+            "predicted": round(float(y_p[i]), 4),
+            "residual": round(float(residuals[i]), 4),
+        }
+        for i in idxs
+    ]
+
+    residual_histogram: List[Dict[str, Any]] = []
+    if len(residuals) >= 3:
+        counts, edges = np.histogram(residuals, bins=min(10, max(4, len(residuals) // 5)))
+        for c, left, right in zip(counts, edges[:-1], edges[1:]):
+            residual_histogram.append({
+                "bin": f"{left:.2f}..{right:.2f}",
+                "count": int(c),
+            })
+
     return {
-        "mae": float(mean_absolute_error(y_true, y_pred)),
-        "mse": float(mean_squared_error(y_true, y_pred)),
-        "rmse": float(np.sqrt(mean_squared_error(y_true, y_pred))),
-        "r2": float(r2_score(y_true, y_pred))
+        "mae": float(mean_absolute_error(y_t, y_p)),
+        "mse": mse,
+        "rmse": float(np.sqrt(mse)),
+        "r2": float(r2_score(y_t, y_p)),
+        "residual_points": residual_points,
+        "residual_histogram": residual_histogram,
     }
 
-def extract_feature_importance(pipeline: Pipeline, raw_features: List[str]) -> List[Dict[str, Any]]:
-    """Extracts normalized feature importance or model coefficients for XAI."""
+
+def extract_feature_importance(
+    pipeline: Pipeline,
+    raw_features: List[str],
+    X_sample: Optional[pd.DataFrame] = None,
+    y_sample: Optional[Any] = None,
+    problem_type: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Extracts normalized feature importance or coefficients for XAI, automatically falling back
+    to bounded permutation importance for model-agnostic pipelines (e.g. SVM, KNN, HistGB, Voting).
+    """
     try:
-        model = pipeline.named_steps.get('model')
-        preprocessor = pipeline.named_steps.get('preprocessor')
-        if model is None:
-            return []
-            
-        importances = None
-        if hasattr(model, 'feature_importances_'):
-            importances = model.feature_importances_
-        elif hasattr(model, 'coef_'):
-            coef = model.coef_
-            if coef.ndim > 1:
-                importances = np.mean(np.abs(coef), axis=0)
+        model = pipeline.named_steps.get("model") if hasattr(pipeline, "named_steps") else None
+        preprocessor = pipeline.named_steps.get("preprocessor") if hasattr(pipeline, "named_steps") else None
+
+        # Handle TransformedTargetRegressor wrapper transparently
+        inner_model = getattr(model, "regressor_", model)
+        if inner_model is not None and (hasattr(inner_model, "feature_importances_") or hasattr(inner_model, "coef_")):
+            importances = None
+            if hasattr(inner_model, "feature_importances_"):
+                importances = inner_model.feature_importances_
+            elif hasattr(inner_model, "coef_"):
+                coef = inner_model.coef_
+                importances = np.mean(np.abs(coef), axis=0) if coef.ndim > 1 else np.abs(coef)
+
+            if importances is not None and len(importances) > 0:
+                try:
+                    feature_names = preprocessor.get_feature_names_out() if preprocessor else raw_features
+                    cleaned_names = [fn.split("__", 1)[1] if "__" in str(fn) else str(fn) for fn in feature_names]
+                except Exception:
+                    cleaned_names = [f"Feature {i+1}" for i in range(len(importances))]
+
+                if len(cleaned_names) != len(importances):
+                    cleaned_names = raw_features if len(raw_features) == len(importances) else [f"Feature {i+1}" for i in range(len(importances))]
+
+                agg_importances: Dict[str, float] = {}
+                for fn, imp in zip(cleaned_names, importances):
+                    base_feat = fn
+                    for rf in raw_features:
+                        if fn == rf or fn.startswith(f"{rf}_"):
+                            base_feat = rf
+                            break
+                    agg_importances[base_feat] = agg_importances.get(base_feat, 0.0) + float(imp)
+
+                total = sum(agg_importances.values())
+                if total > 0:
+                    for k in agg_importances:
+                        agg_importances[k] = round(agg_importances[k] / total, 4)
+                    sorted_feats = sorted(
+                        [{"feature": k, "importance": v, "percentage": round(v * 100, 1), "method": "native"} for k, v in agg_importances.items()],
+                        key=lambda x: x["importance"],
+                        reverse=True,
+                    )
+                    return sorted_feats[:10]
+
+        # Bounded Model-Agnostic Permutation Importance fallback
+        if X_sample is not None and y_sample is not None and len(X_sample) >= 5:
+            if len(X_sample) > 350:
+                X_sub = X_sample.iloc[:350]
+                y_sub = y_sample[:350]
             else:
-                importances = np.abs(coef)
-                
-        if importances is None:
-            return []
-            
-        # Try to map to transformed feature names, or fall back to raw_features
-        try:
-            feature_names = preprocessor.get_feature_names_out()
-            # Clean feature names (e.g. remainder__age -> age, onehot__color_red -> color: red)
-            cleaned_names = []
-            for fn in feature_names:
-                parts = fn.split('__', 1)
-                cleaned_names.append(parts[1] if len(parts) > 1 else fn)
-        except:
-            cleaned_names = [f"Feature {i+1}" for i in range(len(importances))]
-            
-        if len(cleaned_names) != len(importances):
-            cleaned_names = raw_features if len(raw_features) == len(importances) else [f"Feature {i+1}" for i in range(len(importances))]
-            
-        # Group and aggregate importances back by original feature if one-hot encoded
-        agg_importances: Dict[str, float] = {}
-        for fn, imp in zip(cleaned_names, importances):
-            # Find base feature name
-            base_feat = fn
-            for rf in raw_features:
-                if fn == rf or fn.startswith(f"{rf}_"):
-                    base_feat = rf
-                    break
-            agg_importances[base_feat] = agg_importances.get(base_feat, 0.0) + float(imp)
-            
-        total = sum(agg_importances.values())
-        if total > 0:
-            for k in agg_importances:
-                agg_importances[k] = round(agg_importances[k] / total, 4)
-                
-        # Sort descending
-        sorted_feats = sorted(
-            [{"feature": k, "importance": v, "percentage": round(v * 100, 1)} for k, v in agg_importances.items()],
-            key=lambda x: x["importance"],
-            reverse=True
-        )
-        return sorted_feats[:10]
+                X_sub = X_sample
+                y_sub = y_sample
+
+            scoring = "accuracy" if problem_type == "classification" else "r2"
+            perm = permutation_importance(
+                pipeline, X_sub, y_sub,
+                n_repeats=3, random_state=42, n_jobs=1, scoring=scoring,
+            )
+            means = np.maximum(0.0, perm.importances_mean)
+            total = float(np.sum(means))
+            if total > 0:
+                items = []
+                for col, val in zip(X_sub.columns.tolist(), means):
+                    norm_v = round(float(val / total), 4)
+                    if norm_v > 0:
+                        items.append({
+                            "feature": str(col),
+                            "importance": norm_v,
+                            "percentage": round(norm_v * 100, 1),
+                            "method": "permutation",
+                        })
+                items.sort(key=lambda x: x["importance"], reverse=True)
+                return items[:10]
+        return []
     except Exception as e:
         print(f"Feature importance extraction warning: {e}")
         return []
 
+
 def train_supervised(model_name: str, df: pd.DataFrame, features: List[str], target: str, problem_type: str) -> Dict[str, Any]:
     from app.tools.diagnosis import improve_model
-    
-    # Run the automated diagnosis and improvement loop
+
     attempts = improve_model(model_name, df, features, target, problem_type)
-    
     if not attempts:
         raise ValueError(f"Failed to generate any training attempts for {model_name}")
-        
-    # The last attempt is our final selected model for this algorithm
-    final_attempt = attempts[-1]
-    
-    # Save the best pipeline for this model
+
+    # Pick the attempt with the highest valid CV score (never keep a worse tuned attempt)
+    valid_atts = [a for a in attempts if a.get("cv_score", -999) > -900]
+    pool = valid_atts if valid_atts else attempts
+    final_attempt = max(pool, key=lambda a: (round(float(a.get("cv_score", -999)), 4), -abs(float(a.get("train_score", 0)) - float(a.get("cv_score", 0)))))
+
+    # Save best pipeline artifact
     model_id = str(uuid.uuid4())
     os.makedirs("models", exist_ok=True)
     model_path = os.path.join("models", f"{model_id}.pkl")
     joblib.dump(final_attempt["pipeline"], model_path)
-    
-    # Extract feature importances (XAI)
-    feature_importances = extract_feature_importance(final_attempt["pipeline"], features)
-    
-    # Serialize attempts (remove non-JSON serializable objects like the pipeline)
+
+    valid_idx = df[target].notna()
+    X_eval = df.loc[valid_idx, features]
+    y_eval = df.loc[valid_idx, target]
+    if problem_type == "classification":
+        y_eval = LabelEncoder().fit_transform(y_eval)
+
+    feature_importances = extract_feature_importance(
+        final_attempt["pipeline"],
+        features,
+        X_sample=X_eval,
+        y_sample=y_eval,
+        problem_type=problem_type,
+    )
+
     serialized_attempts = []
     for att in attempts:
         att_copy = {k: v for k, v in att.items() if k != "pipeline"}
         serialized_attempts.append(att_copy)
-    
+
+    selected_features = final_attempt.get("selected_features", features)
+
     return {
         "model_id": model_id,
         "name": model_name,
@@ -299,66 +391,166 @@ def train_supervised(model_name: str, df: pd.DataFrame, features: List[str], tar
         "status": final_attempt["status"],
         "path": model_path,
         "attempts": serialized_attempts,
+        "retrained_count": max(0, len(attempts) - 1),
+        "winning_strategy": final_attempt.get("description", "Baseline"),
+        "selected_features": selected_features,
         "generalization_gap": round(final_attempt["train_score"] - final_attempt["cv_score"], 4),
-        "feature_importances": feature_importances
+        "feature_importances": feature_importances,
+    }
+
+
+def train_voting_ensemble(
+    candidate_names: List[str],
+    df: pd.DataFrame,
+    features: List[str],
+    target: str,
+    problem_type: str,
+) -> Optional[Dict[str, Any]]:
+    """
+    Combines 2-3 diverse algorithms into a soft/hard Voting Ensemble as a final
+    accuracy recovery strategy when single models struggle.
+    """
+    from app.tools.diagnosis import train_and_evaluate, diagnose_status
+
+    start_time = time.time()
+    valid_idx = df[target].notna()
+    X = df.loc[valid_idx, features]
+    y = df.loc[valid_idx, target]
+    if len(X) < 10:
+        return None
+    if problem_type == "classification":
+        y = LabelEncoder().fit_transform(y)
+
+    estimators = []
+    for cname in candidate_names[:3]:
+        inst = get_model_instance(cname)
+        if inst is not None:
+            estimators.append((cname.lower().replace(" ", "_"), inst))
+    if len(estimators) < 2:
+        return None
+
+    preprocessor = build_preprocessor(df, features, numeric_scaler="robust")
+    if problem_type == "classification":
+        can_soft = all(hasattr(est, "predict_proba") for _, est in estimators)
+        voter = VotingClassifier(estimators=estimators, voting="soft" if can_soft else "hard", n_jobs=1)
+    else:
+        voter = VotingRegressor(estimators=estimators, n_jobs=1)
+
+    pipeline = Pipeline(steps=[("preprocessor", preprocessor), ("model", voter)])
+    train_score, cv_score, metrics = train_and_evaluate(pipeline, X, y, problem_type)
+    if cv_score <= -900:
+        return None
+
+    status = diagnose_status(train_score, cv_score, problem_type)
+    model_id = str(uuid.uuid4())
+    os.makedirs("models", exist_ok=True)
+    model_path = os.path.join("models", f"{model_id}.pkl")
+    joblib.dump(pipeline, model_path)
+
+    feature_importances = extract_feature_importance(
+        pipeline, features, X_sample=X, y_sample=y, problem_type=problem_type
+    )
+
+    label = "AutoML Ensemble (" + " + ".join(candidate_names[:3]) + ")"
+    return {
+        "model_id": model_id,
+        "name": label,
+        "main_score": train_score,
+        "cv_score": cv_score,
+        "metrics": metrics,
+        "train_time_sec": round(time.time() - start_time, 2),
+        "status": status,
+        "path": model_path,
+        "attempts": [{
+            "attempt": 0,
+            "description": f"Voting Ensemble Auto-Recovery ({', '.join(candidate_names[:3])})",
+            "train_score": train_score,
+            "cv_score": cv_score,
+            "status": status,
+            "metrics": metrics,
+            "time": round(time.time() - start_time, 2),
+        }],
+        "is_fallback": True,
+        "retrained_count": 1,
+        "winning_strategy": "AutoML Voting Ensemble Recovery",
+        "selected_features": features,
+        "generalization_gap": round(train_score - cv_score, 4),
+        "feature_importances": feature_importances,
     }
 
 
 def train_unsupervised(model_name: str, df: pd.DataFrame, features: List[str]) -> Dict[str, Any]:
     start_time = time.time()
-    
+
     X = df[features]
     preprocessor = build_preprocessor(df, features)
     model = get_model_instance(model_name)
-    
+
     if model is None:
         raise ValueError(f"Model {model_name} not found or unsupported.")
-        
-    pipeline = Pipeline(steps=[('preprocessor', preprocessor), ('model', model)])
-    
-    # Train
+
+    pipeline = Pipeline(steps=[("preprocessor", preprocessor), ("model", model)])
     pipeline.fit(X)
-    
-    metrics = {}
+
+    metrics: Dict[str, Any] = {}
     main_score = 0.0
     status = "Trained"
-    
+
     try:
-        # If it's a clustering algorithm, we can calculate silhouette score
-        if hasattr(pipeline.named_steps['model'], 'labels_'):
-            labels = pipeline.named_steps['model'].labels_
-            X_trans = preprocessor.transform(X)
-            
-            # Subsample for very large datasets to compute silhouette faster
-            if X_trans.shape[0] > 10000:
-                indices = np.random.choice(X_trans.shape[0], 10000, replace=False)
-                X_trans = X_trans[indices]
-                labels = labels[indices]
-                
+        trained_model = pipeline.named_steps["model"]
+        X_trans = preprocessor.transform(X)
+        if X_trans.shape[0] > 10000:
+            indices = np.random.choice(X_trans.shape[0], 10000, replace=False)
+            X_trans = X_trans[indices]
+
+        if hasattr(trained_model, "labels_"):
+            labels = trained_model.labels_[:len(X_trans)] if len(trained_model.labels_) > len(X_trans) else trained_model.labels_
+            n_clusters = len([l for l in np.unique(labels) if l != -1])
+            metrics["clusters"] = int(n_clusters)
             if len(np.unique(labels)) > 1:
                 metrics["silhouette_score"] = float(silhouette_score(X_trans, labels))
                 metrics["calinski_harabasz"] = float(calinski_harabasz_score(X_trans, labels))
                 metrics["davies_bouldin"] = float(davies_bouldin_score(X_trans, labels))
                 main_score = metrics["silhouette_score"]
                 status = "Good" if main_score > 0.4 else "Fair"
+        elif hasattr(trained_model, "decision_function"):
+            # Isolation Forest / One-Class SVM anomaly metrics
+            preds = trained_model.predict(X_trans)
+            scores = trained_model.decision_function(X_trans)
+            anomaly_mask = preds == -1
+            anomaly_count = int(anomaly_mask.sum())
+            anomaly_pct = round((anomaly_count / max(len(X_trans), 1)) * 100, 2)
+            flagged_idx = np.where(anomaly_mask)[0]
+            worst_idx = flagged_idx[np.argsort(scores[flagged_idx])][:10].tolist()
+            metrics["anomaly_count"] = anomaly_count
+            metrics["anomaly_pct"] = anomaly_pct
+            metrics["mean_anomaly_score"] = round(float(np.mean(scores)), 4)
+            metrics["top_anomaly_indices"] = [int(i) for i in worst_idx]
+            main_score = round(max(0.0, 1.0 - (anomaly_pct / 100.0)), 4)
+            status = "Anomaly Detection Ready"
+        elif hasattr(trained_model, "explained_variance_ratio_"):
+            evr = float(np.sum(trained_model.explained_variance_ratio_))
+            metrics["explained_variance_pct"] = round(evr * 100, 2)
+            metrics["n_components"] = int(len(trained_model.explained_variance_ratio_))
+            main_score = round(evr, 4)
+            status = "Good" if evr >= 0.7 else "Fair"
     except Exception as e:
-        print(f"Metrics calculation failed: {e}")
-        
+        print(f"Metrics calculation warning: {e}")
+
     train_time = time.time() - start_time
-    
-    # Save Model
+
     model_id = str(uuid.uuid4())
     os.makedirs("models", exist_ok=True)
     model_path = os.path.join("models", f"{model_id}.pkl")
     joblib.dump(pipeline, model_path)
-    
+
     return {
         "model_id": model_id,
         "name": model_name,
         "main_score": main_score,
-        "cv_score": 0.0, # N/A for unsupervised
+        "cv_score": 0.0,
         "metrics": metrics,
         "train_time_sec": round(train_time, 2),
         "status": status,
-        "path": model_path
+        "path": model_path,
     }

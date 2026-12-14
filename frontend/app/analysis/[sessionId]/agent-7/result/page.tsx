@@ -2,8 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import {
+  ResponsiveContainer, LineChart, Line, ScatterChart, Scatter, BarChart, Bar,
+  XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine
+} from 'recharts';
 import { AgentWorkflow } from '../../../../../components/workflow/AgentWorkflow';
 import { AgentDetailPanel } from '../../../../../components/workflow/AgentDetailPanel';
+import { LineageHistoryButton } from '../../../../../components/workflow/LineageAuditDrawer';
 import { mockAgents, mockEvents } from '../../../../../lib/mock/workflow';
 import { analysisApi, TrainedModelResult } from '../../../../../lib/api/analysis';
 
@@ -18,9 +23,16 @@ export default function Agent7ResultPage() {
   
   // Prediction State
   const [featureInputs, setFeatureInputs] = useState<Record<string, string>>({});
-  const [predictionResult, setPredictionResult] = useState<{prediction: any, probability?: number} | null>(null);
+  const [predictionResult, setPredictionResult] = useState<any>(null);
   const [isPredicting, setIsPredicting] = useState(false);
   const [predictError, setPredictError] = useState('');
+
+  // Batch Scoring & Drift Monitoring State
+  const [batchFile, setBatchFile] = useState<File | null>(null);
+  const [batchResult, setBatchResult] = useState<any>(null);
+  const [isBatchScoring, setIsBatchScoring] = useState(false);
+  const [batchError, setBatchError] = useState('');
+  const [diagTab, setDiagTab] = useState<'primary' | 'secondary'>('primary');
 
   const [agents, setAgents] = useState(
     mockAgents.map((a, idx) => ({
@@ -134,15 +146,18 @@ export default function Agent7ResultPage() {
               <h1 className="text-2xl font-black bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-purple-600 tracking-tight">MODEL EVALUATION</h1>
               <p className="text-slate-500 text-xs mt-1 font-bold uppercase tracking-wider">Agent 7 Result</p>
             </div>
-            <div className="flex space-x-3 text-xs font-bold text-slate-400 hidden sm:flex bg-slate-100 px-4 py-2 rounded-full border border-slate-200">
-              <span className="text-slate-600">A1 ✓</span><span>→</span>
-              <span className="text-slate-600">A2 ✓</span><span>→</span>
-              <span className="text-slate-600">A3 ✓</span><span>→</span>
-              <span className="text-slate-600">A4 ✓</span><span>→</span>
-              <span className="text-slate-600">A5 ✓</span><span>→</span>
-              <span className="text-slate-600">A6 ✓</span><span>→</span>
-              <span className="text-indigo-600 font-black flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span> A7</span><span>→</span>
-              <span>A8</span>
+            <div className="flex items-center space-x-3">
+              <LineageHistoryButton sessionId={sessionId} />
+              <div className="flex space-x-3 text-xs font-bold text-slate-400 hidden sm:flex bg-slate-100 px-4 py-2 rounded-full border border-slate-200">
+                <span className="text-slate-600">A1 ✓</span><span>→</span>
+                <span className="text-slate-600">A2 ✓</span><span>→</span>
+                <span className="text-slate-600">A3 ✓</span><span>→</span>
+                <span className="text-slate-600">A4 ✓</span><span>→</span>
+                <span className="text-slate-600">A5 ✓</span><span>→</span>
+                <span className="text-slate-600">A6 ✓</span><span>→</span>
+                <span className="text-indigo-600 font-black flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span> A7</span><span>→</span>
+                <span>A8</span>
+              </div>
             </div>
           </div>
         </div>
@@ -191,6 +206,20 @@ export default function Agent7ResultPage() {
                     </div>
                   </div>
                 )}
+
+                {data?.retrain_triggered && data?.retrain_notes?.length > 0 && (
+                  <div className="p-5 bg-indigo-50/70 border border-indigo-200 text-indigo-950 text-sm rounded-2xl shadow-sm space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-xs uppercase tracking-wider text-indigo-700">Auto-Retrain & Recovery Executed</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[11px] font-bold">Accuracy Guard</span>
+                    </div>
+                    <ul className="space-y-1 text-xs text-indigo-900 list-disc pl-4">
+                      {data.retrain_notes.map((note: string, idx: number) => (
+                        <li key={idx}>{note}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {/* BEST MODEL SUMMARY */}
                 <div className="p-8 md:p-10 bg-white rounded-[2.5rem] border border-slate-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] relative overflow-hidden group hover:shadow-[0_8px_40px_rgb(99,102,241,0.08)] transition-all duration-500">
                   <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-indigo-50 via-purple-50/50 to-transparent rounded-full blur-3xl opacity-60 pointer-events-none group-hover:opacity-100 transition-opacity duration-700"></div>
@@ -204,13 +233,20 @@ export default function Agent7ResultPage() {
                       </div>
                       <h3 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight">{bestModel?.name}</h3>
                     </div>
-                    <div className="mt-6 md:mt-0">
+                    <div className="mt-6 md:mt-0 flex flex-wrap gap-3">
                       <button 
                         onClick={() => window.location.href = analysisApi.getAgent7DownloadUrl(sessionId, bestModel.model_id)}
-                        className="flex items-center space-x-2 bg-slate-900 hover:bg-indigo-600 text-white px-6 py-3 rounded-2xl text-sm font-bold transition-all shadow-md active:scale-95"
+                        className="flex items-center space-x-2 bg-slate-900 hover:bg-indigo-600 text-white px-5 py-3 rounded-2xl text-sm font-bold transition-all shadow-md active:scale-95"
                       >
                         <svg className="w-5 h-5 text-indigo-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
                         <span>Download Model (.pkl)</span>
+                      </button>
+                      <button 
+                        onClick={() => window.location.href = analysisApi.getAgent7BundleUrl(sessionId, bestModel.model_id)}
+                        className="flex items-center space-x-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-5 py-3 rounded-2xl text-sm font-bold transition-all shadow-xs active:scale-95"
+                      >
+                        <svg className="w-5 h-5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                        <span>Deploy Bundle (.zip)</span>
                       </button>
                     </div>
                   </div>
@@ -373,6 +409,152 @@ export default function Agent7ResultPage() {
                   </div>
                 )}
 
+                {/* VISUAL MODEL DIAGNOSTICS */}
+                {(bestModel?.metrics?.confusion_matrix || bestModel?.metrics?.residual_points) && (
+                  <div className="p-8 bg-white border border-slate-100 shadow-[0_4px_20px_rgb(0,0,0,0.03)] rounded-[2.5rem]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 mb-6 border-b border-slate-100 gap-4">
+                      <div>
+                        <div className="flex items-center space-x-2">
+                          <h3 className="font-black text-slate-900 tracking-tight text-lg">Visual Model Diagnostics</h3>
+                          <span className="px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200 rounded-md">
+                            {data.problem_type === 'classification' ? 'Classification Audit' : 'Residual Audit'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 font-medium mt-0.5">
+                          Inspect prediction error structure for <span className="font-bold text-slate-700">{bestModel.name}</span>
+                        </p>
+                      </div>
+                      <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setDiagTab('primary')}
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                            diagTab === 'primary'
+                              ? 'bg-white text-indigo-700 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {data.problem_type === 'classification' ? 'Confusion Matrix' : 'Predicted vs. Actual'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDiagTab('secondary')}
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                            diagTab === 'secondary'
+                              ? 'bg-white text-indigo-700 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {data.problem_type === 'classification' ? 'ROC-AUC Curve' : 'Residual Distribution'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {data.problem_type === 'classification' ? (
+                      diagTab === 'primary' ? (
+                        <div className="overflow-x-auto">
+                          {Array.isArray(bestModel.metrics?.confusion_matrix) && (
+                            <div className="inline-block min-w-full">
+                              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-3">
+                                Rows = Actual Class &nbsp;•&nbsp; Columns = Predicted Class
+                              </div>
+                              <table className="border-separate border-spacing-2">
+                                <thead>
+                                  <tr>
+                                    <th className="p-2 text-[11px] font-bold text-slate-400 text-left">Actual \ Pred</th>
+                                    {bestModel.metrics.confusion_matrix[0]?.map((_: number, cIdx: number) => (
+                                      <th key={cIdx} className="p-2 text-xs font-black text-slate-600 text-center bg-slate-50 rounded-lg border border-slate-200/70">
+                                        Class {cIdx}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {bestModel.metrics.confusion_matrix.map((row: number[], rIdx: number) => (
+                                    <tr key={rIdx}>
+                                      <td className="p-2 text-xs font-black text-slate-600 bg-slate-50 rounded-lg border border-slate-200/70">
+                                        Class {rIdx}
+                                      </td>
+                                      {row.map((val: number, cIdx: number) => {
+                                        const isDiag = rIdx === cIdx;
+                                        return (
+                                          <td
+                                            key={cIdx}
+                                            className={`px-6 py-4 rounded-xl text-center font-mono font-black text-base border ${
+                                              isDiag
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                : val > 0
+                                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                : 'bg-slate-50 text-slate-400 border-slate-100'
+                                            }`}
+                                          >
+                                            {val}
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      ) : bestModel.metrics?.roc_curve && bestModel.metrics.roc_curve.length > 0 ? (
+                        <div>
+                          <div className="flex items-center justify-between mb-3">
+                            <span className="text-xs font-semibold text-slate-500">True Positive Rate vs. False Positive Rate</span>
+                            {bestModel.metrics?.roc_auc !== undefined && (
+                              <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-black">
+                                AUC = {(bestModel.metrics.roc_auc * 100).toFixed(1)}%
+                              </span>
+                            )}
+                          </div>
+                          <div className="h-64 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <LineChart data={bestModel.metrics.roc_curve}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                                <XAxis dataKey="fpr" type="number" domain={[0, 1]} tick={{ fontSize: 11, fill: '#64748b' }} label={{ value: 'False Positive Rate', position: 'insideBottom', offset: -2, fontSize: 11 }} />
+                                <YAxis dataKey="tpr" type="number" domain={[0, 1]} tick={{ fontSize: 11, fill: '#64748b' }} label={{ value: 'True Positive Rate', angle: -90, position: 'insideLeft', fontSize: 11 }} />
+                                <Tooltip />
+                                <ReferenceLine segment={[{ x: 0, y: 0 }, { x: 1, y: 1 }]} stroke="#94a3b8" strokeDasharray="4 4" />
+                                <Line type="monotone" dataKey="tpr" stroke="#4f46e5" strokeWidth={3} dot={false} />
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-6 rounded-2xl bg-slate-50 text-sm text-slate-500 text-center">
+                          ROC curve is available for binary classification models that expose probability estimates.
+                        </div>
+                      )
+                    ) : diagTab === 'primary' ? (
+                      <div className="h-64 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ScatterChart>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="actual" name="Actual" type="number" tick={{ fontSize: 11, fill: '#64748b' }} />
+                            <YAxis dataKey="predicted" name="Predicted" type="number" tick={{ fontSize: 11, fill: '#64748b' }} />
+                            <Tooltip cursor={{ strokeDasharray: '3 3' }} />
+                            <Scatter name="Predictions" data={bestModel.metrics?.residual_points || []} fill="#2563eb" />
+                          </ScatterChart>
+                        </ResponsiveContainer>
+                      </div>
+                    ) : (
+                      <div className="h-64 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={bestModel.metrics?.residual_histogram || []}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                            <XAxis dataKey="bin" tick={{ fontSize: 10, fill: '#64748b' }} />
+                            <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
+                            <Tooltip />
+                            <Bar dataKey="count" fill="#4f46e5" radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* COMPARISON TABLE */}
                 <div className="bg-white rounded-[2rem] border border-slate-100 shadow-[0_4px_20px_rgb(0,0,0,0.03)] overflow-hidden">
                   <div className="px-8 py-6 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
@@ -521,18 +703,44 @@ export default function Agent7ResultPage() {
                     </p>
                     
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6 mb-12 relative z-10">
-                      {data.features.map((feature: string) => (
-                        <div key={feature} className="group">
-                          <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-2 group-focus-within:text-indigo-500 transition-colors">{feature}</label>
-                          <input 
-                            type="text" 
-                            className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-3.5 text-slate-800 font-medium focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-400 transition-all outline-none shadow-sm"
-                            value={featureInputs[feature] || ''}
-                            onChange={(e) => setFeatureInputs({...featureInputs, [feature]: e.target.value})}
-                            placeholder={`Enter ${feature}...`}
-                          />
-                        </div>
-                      ))}
+                      {data.features.map((feature: string) => {
+                        const rawVal = featureInputs[feature] || '';
+                        const isNumericInput = rawVal !== '' && !isNaN(Number(rawVal));
+                        return (
+                          <div key={feature} className="group">
+                            <div className="flex items-center justify-between mb-2">
+                              <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest group-focus-within:text-indigo-500 transition-colors">{feature}</label>
+                              {isNumericInput && (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setFeatureInputs({ ...featureInputs, [feature]: String(Number((Number(rawVal) * 0.9).toFixed(4))) })}
+                                    className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700"
+                                    title="What-If: -10%"
+                                  >
+                                    -10%
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFeatureInputs({ ...featureInputs, [feature]: String(Number((Number(rawVal) * 1.1).toFixed(4))) })}
+                                    className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700"
+                                    title="What-If: +10%"
+                                  >
+                                    +10%
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-3.5 text-slate-800 font-medium focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-400 transition-all outline-none shadow-sm"
+                              value={rawVal}
+                              onChange={(e) => setFeatureInputs({ ...featureInputs, [feature]: e.target.value })}
+                              placeholder={`Enter ${feature}...`}
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
 
                     {predictError && (
@@ -568,7 +776,7 @@ export default function Agent7ResultPage() {
                     </div>
 
                     {predictionResult && (
-                      <div className="animate-in fade-in slide-in-from-bottom-8 duration-500 relative z-10 mt-6">
+                      <div className="animate-in fade-in slide-in-from-bottom-8 duration-500 relative z-10 mt-6 space-y-6">
                         <div className="max-w-md mx-auto bg-gradient-to-b from-white to-slate-50 border border-slate-200 rounded-[2rem] p-8 text-center shadow-xl shadow-indigo-900/5 relative overflow-hidden">
                           <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-purple-500"></div>
                           
@@ -591,6 +799,156 @@ export default function Agent7ResultPage() {
                             </div>
                           )}
                         </div>
+
+                        {/* Live Drift & Input Monitoring Warnings */}
+                        {predictionResult.drift_monitoring?.alerts?.length > 0 && (
+                          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                            <div className="font-bold uppercase tracking-wider text-amber-800">Input Drift & Range Alerts</div>
+                            {predictionResult.drift_monitoring.alerts.map((al: any, i: number) => (
+                              <p key={i}>• <strong>{al.feature}:</strong> {al.message}</p>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Local Per-Prediction XAI */}
+                        {predictionResult.local_explanations?.length > 0 && (
+                          <div className="p-6 rounded-2xl bg-slate-50/80 border border-slate-200 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">Why This Prediction? (Local Counterfactual Impact)</h4>
+                              <span className="text-[11px] text-slate-400">vs. training median/mode</span>
+                            </div>
+                            <div className="space-y-2">
+                              {predictionResult.local_explanations.map((item: any, idx: number) => (
+                                <div key={idx} className="flex items-center justify-between text-xs bg-white p-2.5 rounded-xl border border-slate-100">
+                                  <div className="truncate pr-3">
+                                    <span className="font-bold text-slate-800">{item.feature}</span>
+                                    <span className="text-slate-500 ml-2 font-mono">({String(item.input_value)} vs base {String(item.baseline_value)})</span>
+                                  </div>
+                                  <span className={`font-mono font-bold px-2 py-0.5 rounded ${
+                                    item.impact > 0 ? 'bg-emerald-50 text-emerald-700' : item.impact < 0 ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600'
+                                  }`}>
+                                    {item.impact >= 0 ? `+${item.impact}` : item.impact}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* BATCH SCORING & DATA DRIFT MONITORING PANEL */}
+                  <div className="mt-8 bg-white border border-slate-100 rounded-[2.5rem] p-8 shadow-[0_8px_40px_rgb(0,0,0,0.04)] space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-lg font-black text-slate-800 tracking-tight">Batch Scoring & Model Drift Monitor</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">Upload a new CSV/XLSX/Parquet file to score rows and measure PSI & KS feature drift against the training baseline.</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                      <input
+                        type="file"
+                        accept=".csv,.xlsx,.xls,.json,.parquet,.txt"
+                        onChange={(e) => {
+                          setBatchFile(e.target.files?.[0] || null);
+                          setBatchResult(null);
+                          setBatchError('');
+                        }}
+                        className="flex-1 text-xs text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
+                      />
+                      <button
+                        type="button"
+                        disabled={!batchFile || isBatchScoring || !bestModel}
+                        onClick={async () => {
+                          if (!batchFile || !bestModel) return;
+                          setIsBatchScoring(true);
+                          setBatchError('');
+                          try {
+                            const res = await analysisApi.agent7PredictBatch(sessionId, bestModel.model_id, batchFile);
+                            setBatchResult(res);
+                          } catch (err: any) {
+                            setBatchError(err.message || 'Batch scoring failed.');
+                          } finally {
+                            setIsBatchScoring(false);
+                          }
+                        }}
+                        className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+                      >
+                        {isBatchScoring ? 'Scoring & Checking Drift...' : 'Run Batch Score + Drift Check'}
+                      </button>
+                    </div>
+
+                    {batchError && (
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                        {batchError}
+                      </div>
+                    )}
+
+                    {batchResult && (
+                      <div className="space-y-4 pt-2">
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                          <div className="space-x-4">
+                            <span>Rows Scored: <strong className="text-slate-900">{batchResult.rows_scored}</strong></span>
+                            <span>Max PSI: <strong className="font-mono text-indigo-700">{batchResult.drift_report?.max_psi ?? 0}</strong></span>
+                            <span className={`px-2.5 py-0.5 rounded-full font-bold ${
+                              batchResult.drift_report?.overall_status === 'Significant Drift' ? 'bg-red-100 text-red-700' :
+                              batchResult.drift_report?.overall_status === 'Moderate Drift' ? 'bg-amber-100 text-amber-800' :
+                              'bg-emerald-100 text-emerald-700'
+                            }`}>
+                              {batchResult.drift_report?.overall_status || 'Stable'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const blob = new Blob([batchResult.predictions_csv || ''], { type: 'text/csv' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `datalens_predictions_${sessionId.slice(0, 8)}.csv`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white font-bold text-xs"
+                          >
+                            Download Predictions (.csv)
+                          </button>
+                        </div>
+
+                        {batchResult.drift_report?.feature_reports?.length > 0 && (
+                          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-slate-50 text-slate-600 uppercase">
+                                <tr>
+                                  <th className="px-3 py-2">Feature</th>
+                                  <th className="px-3 py-2">PSI</th>
+                                  <th className="px-3 py-2">KS p-value</th>
+                                  <th className="px-3 py-2">Drift Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {batchResult.drift_report.feature_reports.map((fr: any, idx: number) => (
+                                  <tr key={idx}>
+                                    <td className="px-3 py-2 font-mono font-semibold text-slate-800">{fr.feature}</td>
+                                    <td className="px-3 py-2 font-mono">{fr.psi !== null && fr.psi !== undefined ? fr.psi : '-'}</td>
+                                    <td className="px-3 py-2 font-mono">{fr.ks_p_value !== null && fr.ks_p_value !== undefined ? fr.ks_p_value : '-'}</td>
+                                    <td className="px-3 py-2">
+                                      <span className={`px-2 py-0.5 rounded font-bold ${
+                                        fr.status === 'Significant Drift' ? 'bg-red-50 text-red-700' :
+                                        fr.status === 'Moderate Drift' ? 'bg-amber-50 text-amber-800' :
+                                        'bg-emerald-50 text-emerald-700'
+                                      }`}>
+                                        {fr.status}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

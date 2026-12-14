@@ -1,5 +1,4 @@
 import json
-import httpx
 from typing import Dict, Any, List
 from app.config.config import settings
 

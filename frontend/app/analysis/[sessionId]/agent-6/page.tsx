@@ -20,6 +20,8 @@ export default function Agent6Page({ params }: { params: Promise<{ sessionId: st
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [progressText, setProgressText] = useState("");
+  const [selectedEngOps, setSelectedEngOps] = useState<string[]>([]);
+  const [engAppliedMsg, setEngAppliedMsg] = useState("");
 
   useEffect(() => {
     runInitialAnalysis();
@@ -381,6 +383,60 @@ export default function Agent6Page({ params }: { params: Promise<{ sessionId: st
                     </div>
                   </div>
                 </div>
+
+                {state.learning_type === 'supervised' && (state as any).feature_engineering_suggestions?.length > 0 && (
+                  <div className="bg-white border border-indigo-200 rounded-2xl p-6 shadow-sm">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-lg font-bold text-slate-900">Recommended Feature Engineering</h3>
+                      <span className="px-2.5 py-0.5 text-[10px] font-black uppercase rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Optional Boost
+                      </span>
+                    </div>
+                    <div className="space-y-2.5 mb-4">
+                      {(state as any).feature_engineering_suggestions.map((sug: any) => {
+                        const checked = selectedEngOps.includes(sug.id);
+                        return (
+                          <label key={sug.id} className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-indigo-50/40 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setSelectedEngOps((prev) =>
+                                  e.target.checked ? [...prev, sug.id] : prev.filter((id) => id !== sug.id)
+                                );
+                              }}
+                              className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                            />
+                            <div className="text-xs">
+                              <div className="font-bold text-slate-800">{sug.new_columns.join(', ')}</div>
+                              <div className="text-slate-500 mt-0.5">{sug.reason}</div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={selectedEngOps.length === 0 || isSubmitting}
+                        onClick={async () => {
+                          setIsSubmitting(true);
+                          try {
+                            const res = await analysisApi.engineerAgent6(sessionId, selectedEngOps);
+                            setEngAppliedMsg(`Added ${res.added_columns.length} feature(s): ${res.added_columns.join(', ')}`);
+                            setState((prev) => prev ? { ...prev, features: res.features } : prev);
+                          } finally {
+                            setIsSubmitting(false);
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
+                      >
+                        Apply Selected Features
+                      </button>
+                      {engAppliedMsg && <span className="text-xs font-semibold text-emerald-700">✓ {engAppliedMsg}</span>}
+                    </div>
+                  </div>
+                )}
 
                 {state.learning_type === 'supervised' && (
                   <div className={`border rounded-2xl p-6 shadow-sm ${

@@ -33,7 +33,7 @@ def mock_upload_for_agent2(tmp_path):
     
     return session_id
 
-@patch("app.api.analysis.recommend_cleaning")
+@patch("app.api.routes.agent2.recommend_cleaning")
 def test_agent2_analyze(mock_recommend, mock_upload_for_agent2):
     session_id = mock_upload_for_agent2
     
@@ -55,7 +55,7 @@ def test_agent2_analyze(mock_recommend, mock_upload_for_agent2):
     assert data["report"]["issues"]["duplicates"] == 1
     assert "income" in data["report"]["issues"]["outliers"]
     
-@patch("app.api.analysis.recommend_cleaning")
+@patch("app.api.routes.agent2.recommend_cleaning")
 def test_agent2_clean(mock_recommend, mock_upload_for_agent2):
     session_id = mock_upload_for_agent2
     mock_recommend.return_value = {}

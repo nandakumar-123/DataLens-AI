@@ -192,12 +192,12 @@ export default function Agent1ExecutionPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                   </svg>
                   <div>
-                    <h3 className="text-lg font-bold">{rec?.reason && rec.reason.includes("Mistral API key is not configured") ? "⚠ Mistral AI Error" : "⚠ No Reliable Relationship Found"}</h3>
-                    <p className="mt-2 text-sm">{rec?.reason || "No compatible join keys or reliable relationships were identified between these datasets."}</p>
-                    <p className="mt-2 text-sm font-medium">{rec?.reason && rec.reason.includes("Mistral") ? "Recommendation: Configure Mistral API Key in .env and restart backend." : "Recommendation: Keep datasets separate."}</p>
+                    <h3 className="text-lg font-bold">{rec?.reason && rec.reason.includes("Mistral API key is not configured") ? "⚠ Mistral AI Error" : "⚠ Uploaded Files Do Not Match"}</h3>
+                    <p className="mt-2 text-sm">{rec?.reason || "These datasets do not share a reliable join key or matching schema and cannot be combined."}</p>
+                    <p className="mt-2 text-sm font-medium">{rec?.reason && rec.reason.includes("Mistral") ? "Recommendation: Configure Mistral API Key in .env and restart backend." : "Please upload compatible datasets with matching columns or join keys."}</p>
                     <div className="mt-6 flex space-x-4">
-                      <Button variant="primary" onClick={() => router.push(`/analysis/${sessionId}/agent-1/result`)}>
-                        {rec?.reason && rec.reason.includes("Mistral") ? "Bypass & Proceed" : "Keep Separate"}
+                      <Button variant="primary" onClick={() => router.push('/analysis')}>
+                        ← Upload Compatible Datasets
                       </Button>
                     </div>
                   </div>

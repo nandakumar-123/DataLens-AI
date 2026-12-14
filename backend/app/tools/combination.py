@@ -32,12 +32,13 @@ def execute_join(plan: Dict[str, Any], datasets_map: Dict[str, str], output_dir:
         
     # Helper to load DF
     def load_df(name: str) -> pd.DataFrame:
+        from app.tools.file_validation import SUPPORTED_TABULAR_EXTENSIONS, load_tabular_file
         path = datasets_map[name]
         ext = os.path.splitext(path)[1].lower()
         if ext == '.csv':
             return pd.read_csv(path, low_memory=False)
-        elif ext in ['.xlsx', '.xls']:
-            return pd.read_excel(path)
+        elif ext in SUPPORTED_TABULAR_EXTENSIONS:
+            return load_tabular_file(path, name)
         raise ValueError(f"Unsupported extension for {name} ({ext})")
 
     try:
@@ -66,11 +67,14 @@ def execute_join(plan: Dict[str, Any], datasets_map: Dict[str, str], output_dir:
     if df_left[left_key].dtype.kind != df_right[right_key].dtype.kind:
         # Attempt safe coercion to string to allow joins across int/string IDs
         try:
-            df_left[left_key] = df_left[left_key].astype(str)
-            df_right[right_key] = df_right[right_key].astype(str)
-            # Remove trailing .0 from floats coerced to string
-            df_left[left_key] = df_left[left_key].str.replace(r'\.0$', '', regex=True)
-            df_right[right_key] = df_right[right_key].str.replace(r'\.0$', '', regex=True)
+            df_left[left_key] = df_left[left_key].where(
+                df_left[left_key].isna(),
+                df_left[left_key].astype(str).str.replace(r'\.0$', '', regex=True)
+            )
+            df_right[right_key] = df_right[right_key].where(
+                df_right[right_key].isna(),
+                df_right[right_key].astype(str).str.replace(r'\.0$', '', regex=True)
+            )
         except Exception:
             raise ValueError(f"Incompatible data types for join keys and safe coercion failed: {df_left[left_key].dtype} vs {df_right[right_key].dtype}")
             
@@ -110,13 +114,15 @@ def execute_join(plan: Dict[str, Any], datasets_map: Dict[str, str], output_dir:
         if estimated_rows > len(df_left) * 10:
             raise ValueError(f"Unexpected Row Expansion: Join would expand {len(df_left)} rows to approx {estimated_rows} rows due to many-to-many relationships.")
 
-    # Perform the join
+    # Perform the join (enforce SQL NULL != NULL semantics so NaN keys never match each other)
     try:
+        merge_left = df_left.dropna(subset=[left_key]) if join_type in ["inner", "right"] else df_left
+        merge_right = df_right.dropna(subset=[right_key]) if join_type in ["inner", "left"] else df_right
         combined_df = pd.merge(
-            df_left, 
-            df_right, 
-            left_on=left_key, 
-            right_on=right_key, 
+            merge_left,
+            merge_right,
+            left_on=left_key,
+            right_on=right_key,
             how=join_type,
             suffixes=('_left', '_right')
         )
@@ -188,12 +194,13 @@ def execute_concatenate(plan: Dict[str, Any], datasets_map: Dict[str, str], outp
             
     # Helper to load DF
     def load_df(name: str) -> pd.DataFrame:
+        from app.tools.file_validation import SUPPORTED_TABULAR_EXTENSIONS, load_tabular_file
         path = datasets_map[name]
         ext = os.path.splitext(path)[1].lower()
         if ext == '.csv':
             return pd.read_csv(path, low_memory=False)
-        elif ext in ['.xlsx', '.xls']:
-            return pd.read_excel(path)
+        elif ext in SUPPORTED_TABULAR_EXTENSIONS:
+            return load_tabular_file(path, name)
         raise ValueError(f"Unsupported extension for {name} ({ext})")
 
     try:

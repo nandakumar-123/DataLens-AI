@@ -1,36 +1,31 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { 
-  Sparkles, 
-  ArrowRight, 
-  Database, 
-  Wand2, 
-  ShieldCheck, 
-  BarChart3, 
-  MessageSquareCode, 
-  Cpu, 
-  Boxes, 
-  FileSpreadsheet, 
-  Layers, 
-  Activity, 
-  CheckCircle2, 
-  Sliders, 
-  Flame, 
-  Download, 
-  ChevronRight,
-  TrendingUp,
-  BrainCircuit,
-  Zap,
-  Check,
-  Play,
-  RotateCcw,
+import {
+  Sparkles,
+  ArrowRight,
+  Database,
+  Wand2,
+  ShieldCheck,
+  BarChart3,
+  Cpu,
+  Boxes,
+  FileSpreadsheet,
   SlidersHorizontal,
   Bot,
-  HelpCircle,
-  ChevronDown
+  ChevronDown,
+  Lock,
+  GitBranch,
+  Activity,
+  LineChart,
+  CheckCircle2,
+  Server,
+  Zap,
+  FileCheck2,
+  Menu,
+  X,
 } from 'lucide-react';
 import {
   BarChart,
@@ -40,401 +35,625 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Cell
+  Cell,
 } from 'recharts';
+import { DataLensLogo } from '../components/brand/DataLensLogo';
 
 const AGENTS = [
   {
     id: 1,
-    name: "Agent 1: Ingestion & Profiling",
-    tag: "Multi-Table Overlap",
+    name: "Agent 1: Multi-Format & MCP Ingestion",
+    tag: "Profiling & Safe Joins",
     icon: Database,
-    color: "from-blue-500 to-cyan-500",
     bgColor: "bg-blue-50 text-blue-700 border-blue-200",
-    badge: "Deterministic",
-    description: "Ingests CSV, Excel, and JSON datasets, profiles data types, and computes key overlap matrices to recommend optimal multi-table joins without data loss.",
+    badge: "Polars-Accelerated",
+    description:
+      "Ingests CSV, XLSX, JSON, Parquet, TXT files or imports tables directly from 11 MCP databases. Computes key overlap ratios and executes human-approved JOIN or CONCATENATE plans.",
     metrics: [
-      { label: "Supported Formats", val: "CSV, XLSX, XLS, JSON" },
-      { label: "Join Algorithm", val: "Fuzzy Match & Overlap Scoring" },
-      { label: "Profiling Speed", val: "< 50ms / 10k rows" }
+      { label: "File Formats", val: "CSV, XLSX, JSON, Parquet, TXT" },
+      { label: "DB Sources", val: "11 MCP Connectors" },
+      { label: "Join Strategy", val: "Overlap-Scored Joins" },
     ],
     sampleOutput: {
-      action: "Schema Discovered & Overlap Analyzed",
-      details: "Detected customers.csv ↔ orders.csv on 'customer_id' with 98.4% key overlap. Recommended: LEFT JOIN."
-    }
+      action: "Schema Profiled & Keys Matched",
+      details:
+        "Detected customers.csv <-> orders.csv on 'customer_id' with 98.4% overlap. Approved LEFT JOIN saved with SHA-256 lineage hash.",
+    },
   },
   {
     id: 2,
-    name: "Agent 2: Intelligent Cleaning",
-    tag: "Non-Destructive",
+    name: "Agent 2: 5D Quality & Smart Cleaning",
+    tag: "Diff Preview + Undo",
     icon: Wand2,
-    color: "from-purple-500 to-indigo-500",
     bgColor: "bg-purple-50 text-purple-700 border-purple-200",
-    badge: "Smart Recipe",
-    description: "Executes automated missing value imputation (median, mode, KNN), IQR & Z-score outlier remediation, and data type coercion with full human review checkpoints.",
+    badge: "5-Dimension Audit",
+    description:
+      "Audits Completeness, Uniqueness, Validity, Consistency, and ML Readiness. Detects semantic types (currency, dates, IDs), simulates row/score diffs before apply, and supports 1-click Undo.",
     metrics: [
-      { label: "Null Handling", val: "Iterative Multi-Strategy" },
-      { label: "Outlier Method", val: "IQR / Modified Z-Score" },
-      { label: "Data Integrity", val: "100% Non-Destructive" }
+      { label: "Health Dimensions", val: "5 Scored Dimensions" },
+      { label: "Preview Gate", val: "Row & Score Delta Diff" },
+      { label: "Versioning", val: "SHA-256 Snapshots + Undo" },
     ],
     sampleOutput: {
-      action: "Cleaning Pipeline Applied",
-      details: "Imputed 142 missing values in 'income' using median. Coerced 3 datetime columns. 0 rows lost."
-    }
+      action: "Cleaning Preview Verified (78 -> 96 Score)",
+      details:
+        "Trimmed 14 casing variants in 'segment', coerced '$price' strings to numeric, and imputed median income without dropping rows.",
+    },
   },
   {
     id: 3,
-    name: "Agent 3: Health & Validation",
-    tag: "Audit Quality Score",
+    name: "Agent 3: Validation & Export Gate",
+    tag: "Verified Handoff",
     icon: ShieldCheck,
-    color: "from-emerald-500 to-teal-500",
     bgColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    badge: "0-100 Scoring",
-    description: "Audits schema integrity, validates value constraints, evaluates duplicate records, and generates an auditable 0–100 Data Quality Score before modeling.",
+    badge: "Clean CSV Export",
+    description:
+      "Verifies column dtypes, missing-value resolution, and schema completeness on the final dataset before releasing it to statistical research and AutoML training.",
     metrics: [
-      { label: "Score Range", val: "0 to 100 Health Score" },
-      { label: "Constraint Verification", val: "Type, Range, Nulls" },
-      { label: "Sanitization Audit", val: "Automated Verified" }
+      { label: "Schema Audit", val: "Numeric, Cat & Date Split" },
+      { label: "Integrity Check", val: "Zero Empty Column Guard" },
+      { label: "Artifact Output", val: "Normalized UTF-8 CSV" },
     ],
     sampleOutput: {
-      action: "Validation Certified: 96 / 100",
-      details: "Dataset passed 12/12 validation checks. Zero orphaned foreign keys. High analytical fidelity confirmed."
-    }
+      action: "Validation Passed: 0 Critical Errors",
+      details:
+        "Confirmed 14 clean features and 0 structural schema conflicts. Normalized CSV archived for reproducibility.",
+    },
   },
   {
     id: 4,
-    name: "Agent 4: Statistics & Research",
-    tag: "Hypothesis Engine",
+    name: "Agent 4: Statistics, Anomalies & Q&A",
+    tag: "Numeric-Grounded AI",
     icon: BarChart3,
-    color: "from-blue-600 to-indigo-600",
     bgColor: "bg-blue-50 text-blue-700 border-blue-200",
-    badge: "P-Value Verified",
-    description: "Computes descriptive stats, interactive Pearson & Spearman correlation heatmaps, and executes automated hypothesis tests (T-tests, ANOVA, Chi-Square).",
+    badge: "P-Value + Isolation Forest",
+    description:
+      "Runs Pearson/Spearman correlations, T-Test/ANOVA/Chi-Square tests, Isolation Forest multivariate anomaly scans, Decision-Tree subgroup discovery, and citation-verified natural language Q&A.",
     metrics: [
-      { label: "Correlation Matrix", val: "Pearson & Spearman" },
-      { label: "Hypothesis Tests", val: "T-Test, ANOVA, Chi-Square" },
-      { label: "AI Summary", val: "Executive Briefing" }
+      { label: "Anomaly Engine", val: "Isolation Forest + z-Reasons" },
+      { label: "Pattern Mining", val: "High-Lift Subgroup Rules" },
+      { label: "AI Grounding", val: "Deterministic Number Verifier" },
     ],
     sampleOutput: {
-      action: "Statistical Discovery Complete",
-      details: "Found significant correlation between 'tenure' and 'spend' (r = +0.78, p < 0.001). ANOVA confirmed group variance."
-    }
+      action: "Statistical & Anomaly Scan Complete",
+      details:
+        "Flagged 4 multivariate anomalies (e.g. spend 4.2 sigma above mean) and confirmed numeric summary against computed test stats.",
+    },
   },
   {
     id: 5,
-    name: "Agent 5: Interactive Q&A",
-    tag: "Natural Language",
-    icon: MessageSquareCode,
-    color: "from-indigo-500 to-violet-500",
+    name: "Agent 5: Relationship Visualization",
+    tag: "Interactive Explorer",
+    icon: LineChart,
     bgColor: "bg-indigo-50 text-indigo-700 border-indigo-200",
-    badge: "Conversational",
-    description: "Empowers both technical analysts and executive decision-makers to interrogate datasets in natural language, receiving contextual charts and answers in real-time.",
+    badge: "Plotly Visuals",
+    description:
+      "Generates interactive scatter plots, category comparisons, distributions, and relationship breakdowns automatically matched to column types.",
     metrics: [
-      { label: "LLM Backend", val: "Mistral / Groq Dual-Engine" },
-      { label: "Response Latency", val: "Sub-Second Inference" },
-      { label: "Query Scope", val: "Trends, Outliers, Distributions" }
+      { label: "Chart Engine", val: "Interactive Plotly Dashboards" },
+      { label: "Pairing Logic", val: "Num-Num, Cat-Num & Cat-Cat" },
+      { label: "Responsiveness", val: "Bounded High-Speed Sampling" },
     ],
     sampleOutput: {
-      action: "Natural Language Query Answered",
-      details: "User: 'Which region had highest variance in Q3?' → AI: 'Region West exhibited 34.2% std deviation driven by high-value outliers.'"
-    }
+      action: "Interactive Charts Generated",
+      details:
+        "Rendered correlation clusters and distribution box plots highlighting primary variance drivers across segments.",
+    },
   },
   {
     id: 6,
-    name: "Agent 6: ML Preparation",
-    tag: "Zero Data Leakage",
+    name: "Agent 6: ML Prep & Leakage Guard",
+    tag: "Zero Target Leakage",
     icon: Cpu,
-    color: "from-purple-600 to-pink-600",
     bgColor: "bg-purple-50 text-purple-700 border-purple-200",
-    badge: "Safety Guard",
-    description: "Prepares preprocessing pipelines, scales numerical attributes, encodes categoricals, audits class imbalance, and scans for mutual information target leakage.",
+    badge: "Safety Audited",
+    description:
+      "Recommends supervised vs. unsupervised tasks, flags class imbalance, and scans both numeric correlation and categorical purity to block target leakage before training.",
     metrics: [
-      { label: "Leakage Scan", val: "Mutual Information & Exact Match" },
-      { label: "Class Imbalance", val: "Automated Ratio Guard" },
-      { label: "Pipeline Encoders", val: "One-Hot, Target & Robust Scaler" }
+      { label: "Leakage Check", val: "Pearson + Categorical Purity" },
+      { label: "Imbalance Guard", val: "Auto Class-Weight Trigger" },
+      { label: "Review Gate", val: "Human Target/Feature Sign-off" },
     ],
     sampleOutput: {
-      action: "ML Safety Certified",
-      details: "Supervised Classification configured. 0 data leakage risks detected. Class balance: 64% / 36% (Safe)."
-    }
+      action: "ML Pipeline Approved (0 Leaks)",
+      details:
+        "Supervised Classification configured on target 'churn'. Blocked leaky 'cancellation_reason' column prior to training.",
+    },
   },
   {
     id: 7,
-    name: "Agent 7: AutoML Benchmark",
-    tag: "Overfitting Guard",
+    name: "Agent 7: AutoML, Auto-Retrain & XAI",
+    tag: "Self-Healing + Drift",
     icon: Boxes,
-    color: "from-emerald-600 to-teal-600",
     bgColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    badge: "K-Fold Verified",
-    description: "Trains, cross-validates, and benchmarks competing machine learning algorithms with automated generalization gap diagnostics (|Train - CV| > 0.08) to eliminate overfitting.",
+    badge: "3-Stage Recovery",
+    description:
+      "Benchmarks models with 5-Fold CV, automatically triggers Optuna + RobustScaler/feature-pruning/model-switching/Voting Ensemble retrain if accuracy lags, and adds Local XAI + PSI/KS drift checks.",
     metrics: [
-      { label: "Supported Algorithms", val: "Random Forest, XGBoost, SVM, Logistic, Ridge, KMeans" },
-      { label: "Validation Strategy", val: "5-Fold Stratified CV" },
-      { label: "Artifact Export", val: "Serialized Scikit-Learn .pkl" }
+      { label: "Auto-Retrain", val: "Tuning + Switching + Ensemble" },
+      { label: "Explainability", val: "Global + Local Counterfactual XAI" },
+      { label: "Monitoring", val: "Batch CSV Scoring & PSI/KS Drift" },
     ],
     sampleOutput: {
-      action: "Best Model Selected: Gradient Boosting",
-      details: "CV Accuracy: 94.2% (Train: 95.8%, Gap: +1.6% - Generalizes Excellently). Model artifact ready for download."
-    }
+      action: "Auto-Retrain Improved CV: 0.56 -> 0.93",
+      details:
+        "Detected underfitting baseline; escalated to HistGradientBoosting + Voting Ensemble and saved training baseline for live drift alerts.",
+    },
   },
   {
     id: 8,
-    name: "Agent 8: Executive Presentation",
-    tag: "Instant Delivery",
+    name: "Agent 8: Grounded Executive Reports",
+    tag: "PDF, PPTX, CSV & MD",
     icon: FileSpreadsheet,
-    color: "from-sky-500 to-blue-600",
     bgColor: "bg-sky-50 text-sky-700 border-sky-200",
-    badge: "1-Click PPTX",
-    description: "Aggregates end-to-end insights, visual dashboards, and model evaluation metrics into polished, presentation-ready PowerPoint slide decks (.pptx) and executive summaries.",
+    badge: "Numeric Verified",
+    description:
+      "Compiles KPIs, charts, quality audit deltas, AutoML metrics, and grounded AI insights into downloadable PDF, PowerPoint (.pptx), CSV, and Markdown executive deliverables.",
     metrics: [
-      { label: "Slide Deck Export", val: "Native PowerPoint (.pptx)" },
-      { label: "Visual Dashboards", val: "Recharts & Plotly Integrated" },
-      { label: "Executive Synthesis", val: "Key Findings & Recommendations" }
+      { label: "Export Formats", val: "PDF, PPTX, CSV & Markdown" },
+      { label: "Slide Chat", val: "Custom AI PPTX Slide Builder" },
+      { label: "Audit Trail", val: "Reproducible .py & .json Recipe" },
     ],
     sampleOutput: {
-      action: "Presentation Deck Generated",
-      details: "Created 14-slide executive briefing presentation with embedded KPI cards, correlation charts, and AutoML conclusions."
-    }
-  }
+      action: "Executive Briefing Ready (Verified)",
+      details:
+        "Compiled report verified against raw stats (100% figures matched). Exportable with full .py transformation recipe.",
+    },
+  },
+];
+
+const MCP_DATABASES = [
+  { name: "MySQL", category: "SQL", note: "Read-only + Est. Preview" },
+  { name: "PostgreSQL", category: "SQL", note: "Schema Discovery" },
+  { name: "MongoDB", category: "NoSQL", note: "URI + Schema Infer" },
+  { name: "Supabase", category: "Cloud PG", note: "TLS Enforced" },
+  { name: "Neon PG", category: "Cloud PG", note: "Serverless SSL" },
+  { name: "ClickHouse", category: "OLAP", note: "Fast Columnar Read" },
+  { name: "SQL Server", category: "SQL", note: "SQL / Windows Auth" },
+  { name: "MariaDB", category: "SQL", note: "Fast Pool" },
+  { name: "Redis", category: "In-Memory", note: "Pipeline Key Scan" },
+  { name: "DuckDB", category: "Analytical", note: "File & Memory" },
+  { name: "SQLite", category: "Embedded", note: "Local File Upload" },
 ];
 
 const SAMPLE_BENCHMARKS = [
-  { name: "Gradient Boost", score: 94.2, cv: 93.8, gap: 0.4, best: true, color: "#10b981" },
-  { name: "Random Forest", score: 92.5, cv: 91.0, gap: 1.5, best: false, color: "#3b82f6" },
-  { name: "Support Vector", score: 88.4, cv: 87.1, gap: 1.3, best: false, color: "#8b5cf6" },
-  { name: "Logistic Reg", score: 84.6, cv: 84.2, gap: 0.4, best: false, color: "#64748b" },
+  { name: "HistGB + Ensemble", score: 94.2, cv: 93.8, gap: 0.4, best: true },
+  { name: "Random Forest", score: 92.5, cv: 91.0, gap: 1.5, best: false },
+  { name: "Extra Trees", score: 90.8, cv: 89.6, gap: 1.2, best: false },
+  { name: "Logistic Reg", score: 84.6, cv: 84.2, gap: 0.4, best: false },
 ];
 
 const FAQ_ITEMS = [
   {
-    q: "How does DataLens AI detect and prevent Target Data Leakage?",
-    a: "Agent 6 runs a proactive mutual information scan and exact match check between features (X) and target (Y). If any feature exhibits an artificially perfect correlation or temporal future leakage, it is automatically flagged for human review before training."
+    q: "What happens if my first AutoML model gets low accuracy or overfits?",
+    a: "Agent 7 checks generalization gap and CV accuracy against strict fit criteria. If a baseline underperforms, it automatically runs Optuna tuning, tries RobustScaler + feature pruning + class balancing, and can escalate to alternative algorithms or a Voting Ensemble—keeping only improvements that beat previous CV scores.",
   },
   {
-    q: "Can I combine and join multiple relational CSV / Excel tables?",
-    a: "Yes! Agent 1 deterministically extracts primary keys and foreign key overlaps, scoring intersection ratios (e.g. 98% overlap between customer_id). It suggests optimal joins (LEFT, INNER, OUTER) with preview verification."
+    q: "How does the pre-upload validation checklist protect against bad or unsafe files?",
+    a: "Every upload automatically runs an 8-point check before processing: verifying supported formats (CSV, XLSX, XLS, JSON, Parquet, TXT), checking for encrypted/corrupted files, enforcing size limits, inspecting readable schema, blocking executables/scripts, warning separately on audio/video media files, and scanning for sensitive PII columns.",
   },
   {
-    q: "How does the 0–100 Data Quality Score work?",
-    a: "Agent 3 audits 12 essential data health dimensions including completeness, type validity, duplicate frequency, constraint compliance, and outlier skewness, returning an auditable composite 0-100 score."
+    q: "How do the 11 MCP database connectors keep credentials secure?",
+    a: "Credentials are encrypted at rest with your configured application key, scoped to your session owner token, never returned in API responses or logs, constrained by SSRF host checks, and executed in read-only SQL mode over non-blocking MCP worker threads.",
   },
   {
-    q: "Can I download the trained Machine Learning model for production?",
-    a: "Absolutely. Once Agent 7 selects the champion model, you can export the complete scikit-learn pipeline (.pkl) which includes all preprocessing scalers, encoders, and model weights ready for production inference."
-  }
+    q: "Can I undo data cleaning steps and reproduce the pipeline later?",
+    a: "Yes. Every step records a SHA-256 dataset snapshot and audit event. Open the Lineage & Audit drawer on any analysis page to revert the last cleaning step or export the exact transformation steps as a JSON or Python recipe.",
+  },
 ];
 
 export default function Home() {
   const [selectedAgent, setSelectedAgent] = useState(AGENTS[0]);
-  const [activeTab, setActiveTab] = useState("wrangling");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  
-  // Interactive Live Simulator State
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Interactive Sandbox State
   const [nullThreshold, setNullThreshold] = useState(15);
   const [outlierSensitivity, setOutlierSensitivity] = useState(2.5);
-  const [simulatedScore, setSimulatedScore] = useState(96);
-  const [simulatedQuestion, setSimulatedQuestion] = useState("Which feature has the strongest influence on model predictions?");
+  const [simulatedQuestion, setSimulatedQuestion] = useState("Which feature drives predictions most?");
   const [simulatedAnswer, setSimulatedAnswer] = useState<string | null>(null);
   const [isSimulatingChat, setIsSimulatingChat] = useState(false);
 
-  useEffect(() => {
-    // Dynamically calculate simulated quality score based on sliders
-    const penalty = (nullThreshold > 20 ? (nullThreshold - 20) * 0.8 : 0) + (outlierSensitivity < 2.0 ? (2.0 - outlierSensitivity) * 12 : 0);
-    const score = Math.max(70, Math.min(100, Math.round(98 - penalty)));
-    setSimulatedScore(score);
-  }, [nullThreshold, outlierSensitivity]);
+  const penalty =
+    (nullThreshold > 20 ? (nullThreshold - 20) * 0.8 : 0) +
+    (outlierSensitivity < 2.0 ? (2.0 - outlierSensitivity) * 12 : 0);
+  const simulatedScore = Math.max(70, Math.min(100, Math.round(98 - penalty)));
 
   const handleSimulatedAsk = (q: string) => {
     setSimulatedQuestion(q);
     setIsSimulatingChat(true);
     setSimulatedAnswer(null);
     setTimeout(() => {
-      if (q.includes("influence") || q.includes("feature")) {
-        setSimulatedAnswer("✨ AI Insight: Feature Importance analysis reveals 'Account_Tenure' (38.4%) and 'Monthly_Spend' (29.1%) constitute over 67% of predictive power with zero leakage.");
-      } else if (q.includes("outlier")) {
-        setSimulatedAnswer("✨ AI Insight: Detected 18 skewed outliers in 'Transaction_Amount' beyond 3.0 IQR. Applied robust log-transform without row deletion.");
+      if (q.includes("drive") || q.includes("feature")) {
+        setSimulatedAnswer(
+          "Verified Stats: Local Counterfactual XAI ranks 'Account_Tenure' (+38.4% impact) and 'Monthly_Spend' (+29.1%) as top prediction drivers with 0 detected leakage."
+        );
       } else {
-        setSimulatedAnswer("✨ AI Insight: The dataset exhibits strong linear separability across principal components with 94.2% CV generalization score.");
+        setSimulatedAnswer(
+          "Verified Anomaly Scan: Isolation Forest flagged 4 multivariate rows (e.g. Transaction_Amount +3.8 sigma above median) with deterministic z-score reasons."
+        );
       }
       setIsSimulatingChat(false);
-    }, 600);
+    }, 450);
   };
 
   return (
     <div className="min-h-screen bg-white text-gray-900 font-sans selection:bg-blue-500/20 selection:text-blue-900">
-      
       {/* 1. TOP ANNOUNCEMENT BAR */}
-      <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white text-xs font-semibold py-2.5 px-4 text-center tracking-wide flex items-center justify-center gap-2 shadow-inner">
-        <span className="bg-white/20 text-white px-2 py-0.5 rounded-full text-[11px] uppercase tracking-wider backdrop-blur-sm">
-          Next-Gen AutoML
+      <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-600 text-white text-xs font-semibold py-2 px-4 text-center tracking-wide flex flex-wrap items-center justify-center gap-2">
+        <span className="bg-white/20 text-white px-2.5 py-0.5 rounded-full text-[11px] uppercase tracking-wider backdrop-blur-sm">
+          MCP + AutoML Studio
         </span>
-        <span>✨ 8-Agent Autonomous Collaborative Architecture for Tabular Data Analytics</span>
+        <span>Auditable 8-Agent Analytics, 11 Database Connectors &amp; Auto-Retrain ML</span>
         <Link href="/analysis" className="underline font-bold hover:text-blue-100 ml-1 inline-flex items-center gap-1">
-          Try Live Studio <ArrowRight className="w-3 h-3" />
+          Open Analysis Studio <ArrowRight className="w-3 h-3" />
         </Link>
       </div>
 
-      {/* 2. HERO SECTION */}
-      <section className="relative pt-16 pb-20 overflow-hidden bg-gradient-to-b from-slate-50 via-white to-blue-50/20 border-b border-gray-200">
-        
-        {/* Subtle Background Glow Mesh */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-96 bg-gradient-to-tr from-blue-200/20 via-indigo-100/30 to-purple-200/20 blur-3xl -z-10 rounded-full pointer-events-none"></div>
+      {/* 2. STICKY NAVIGATION BAR WITH CUSTOM BRAND LOGO */}
+      <header className="sticky top-0 z-40 bg-white/85 backdrop-blur-xl border-b border-gray-200/80 shadow-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <Link href="/" aria-label="DataLens AI Home">
+            <DataLensLogo size="md" showTagline={true} />
+          </Link>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold uppercase tracking-wider mb-8 shadow-xs animate-fade-in">
-            <Sparkles className="w-4 h-4 text-blue-600 animate-spin" style={{ animationDuration: '4s' }} />
-            <span>Autonomous Multi-Agent AI Data Intelligence</span>
+          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-gray-600">
+            <a href="#mcp-connectors" className="hover:text-blue-600 transition-colors">11 MCP Databases</a>
+            <a href="#security-audit" className="hover:text-blue-600 transition-colors">Quality &amp; Security</a>
+            <a href="#sandbox" className="hover:text-blue-600 transition-colors">Live Sandbox</a>
+            <a href="#agent-pipeline" className="hover:text-blue-600 transition-colors">8-Agent Pipeline</a>
+            <a href="#faq" className="hover:text-blue-600 transition-colors">FAQ</a>
+          </nav>
+
+          <div className="hidden md:flex items-center gap-3">
+            <Link
+              href="/analysis"
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 hover:shadow-lg transition-all inline-flex items-center gap-1.5 group"
+            >
+              <span>Launch Studio</span>
+              <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+            </Link>
           </div>
 
-          {/* Main Title & Subtitle */}
-          <h1 className="text-5xl sm:text-6xl md:text-7xl font-black text-gray-900 tracking-tight leading-tight max-w-5xl mx-auto mb-6">
-            DataLens AI
-            <span className="block text-3xl sm:text-4xl md:text-5xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 mt-2">
-              AI-Powered Automated Data Analysis Platform
+          <button
+            type="button"
+            className="md:hidden p-2 rounded-xl text-gray-600 hover:bg-gray-100"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Toggle Navigation"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-gray-100 bg-white px-4 py-4 space-y-3 text-sm font-semibold text-gray-700">
+            <a href="#mcp-connectors" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">11 MCP Databases</a>
+            <a href="#security-audit" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">Quality &amp; Security</a>
+            <a href="#sandbox" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">Live Sandbox</a>
+            <a href="#agent-pipeline" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">8-Agent Pipeline</a>
+            <Link
+              href="/analysis"
+              className="w-full py-2.5 bg-blue-600 text-white rounded-xl font-bold flex items-center justify-center gap-2"
+            >
+              <span>Launch Studio</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+        )}
+      </header>
+
+      {/* 3. HERO SECTION */}
+      <section className="relative pt-14 pb-20 overflow-hidden bg-gradient-to-b from-slate-50 via-white to-blue-50/30 border-b border-gray-200">
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-6xl h-96 bg-gradient-to-tr from-blue-200/25 via-indigo-100/35 to-emerald-200/25 blur-3xl -z-10 rounded-full pointer-events-none" />
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center animate-fade-up">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold uppercase tracking-wider mb-7 shadow-xs">
+            <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-spin" style={{ animationDuration: '5s' }} />
+            <span>Tool-Grounded Multi-Agent Data Intelligence</span>
+          </div>
+
+          <h1 className="text-4xl sm:text-6xl font-black text-[#1E1B4B] tracking-tight leading-[1.08] max-w-5xl mx-auto mb-6">
+            Turn Raw Tables, Web &amp; Databases Into
+            <span
+              className="block bg-clip-text text-transparent mt-1.5"
+              style={{ backgroundImage: 'linear-gradient(135deg, #00D4FF 0%, #0066FF 50%, #8B5CF6 100%)' }}
+            >
+              Auditable Insights &amp; Verified Models
             </span>
           </h1>
 
-          <p className="text-lg sm:text-xl text-gray-600 max-w-3xl mx-auto mb-10 leading-relaxed font-normal">
-            Upload single or multi-table datasets and let <strong className="text-gray-900 font-semibold">8 collaborative AI agents</strong> automatically profile, clean, run hypothesis tests, benchmark AutoML models with zero data leakage, and generate executive presentations.
+          <p className="text-base sm:text-xl text-slate-600 max-w-3xl mx-auto mb-9 leading-relaxed">
+            Upload files, connect <strong className="text-[#1E1B4B] font-semibold">11 SQL &amp; NoSQL databases via MCP</strong>, or collect real tabular web datasets. <strong className="text-[#1E1B4B] font-semibold">8 coordinated agents</strong> handle validation, 5D cleaning, forecasting, Auto-Retrain ML, interactive <code className="font-mono text-sm text-[#0066FF]">.ipynb</code> notebooks, and executive reports.
           </p>
 
-          {/* CTA Buttons */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
-            <Link 
+          {/* Supported Format & Connector Pills */}
+          <div className="flex flex-wrap items-center justify-center gap-2 mb-9 text-xs font-semibold text-slate-700">
+            {['CSV / XLSX / Parquet', '11 MCP Databases', 'AI SQL Copilot', 'Web Data Collector', 'Forecasting', 'Notebook (.ipynb)', 'Model Bundle (.zip)'].map((tag) => (
+              <span key={tag} className="px-3.5 py-1.5 rounded-full bg-white border border-blue-100 shadow-2xs hover:border-[#0066FF]/40 hover:-translate-y-0.5 transition-all">
+                {tag}
+              </span>
+            ))}
+          </div>
+
+          {/* Primary CTAs */}
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-14">
+            <Link
               href="/analysis"
-              className="w-full sm:w-auto px-9 py-4 bg-blue-600 hover:bg-blue-700 text-white text-base font-bold rounded-2xl shadow-lg shadow-blue-500/25 hover:shadow-xl hover:shadow-blue-500/35 transition-all transform hover:-translate-y-0.5 flex items-center justify-center gap-2 group"
+              className="relative overflow-hidden w-full sm:w-auto px-9 py-4 text-white text-base font-bold rounded-2xl shadow-lg shadow-blue-500/25 hover:shadow-xl transition-all transform hover:-translate-y-0.5 flex items-center justify-center gap-2 group"
+              style={{ backgroundImage: 'linear-gradient(135deg, #0066FF 0%, #8B5CF6 100%)' }}
             >
-              <span>Upload Dataset & Start Analysis</span>
+              <span className="absolute inset-y-0 w-16 bg-white/20 skew-x-[-20deg] animate-shimmer-line pointer-events-none" />
+              <span>Start Free Analysis</span>
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             </Link>
 
-            <a 
+            <a
               href="#agent-pipeline"
               className="w-full sm:w-auto px-8 py-4 bg-white hover:bg-gray-50 text-gray-700 hover:text-gray-900 text-base font-bold rounded-2xl border border-gray-300 shadow-sm transition-all flex items-center justify-center gap-2"
             >
               <Boxes className="w-5 h-5 text-indigo-600" />
-              <span>Explore 8-Agent Pipeline ↓</span>
+              <span>Explore 8-Agent Workflow</span>
             </a>
           </div>
 
-          {/* Interactive Hero 3D Showcase Preview Box */}
-          <div className="max-w-5xl mx-auto bg-white border border-gray-200 rounded-3xl p-4 sm:p-6 shadow-2xl shadow-slate-200/60 text-left relative overflow-hidden group">
-            
-            {/* Top Toolbar */}
+          {/* Interactive Optical Studio Showcase (Zero-text 3D Prism Art + Crisp Real Animated HTML UI Cards) */}
+          <div className="max-w-5xl mx-auto bg-white border border-gray-200 rounded-3xl p-4 sm:p-6 shadow-2xl shadow-slate-200/70 text-left relative overflow-hidden group">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-gray-100 px-2">
               <div className="flex items-center gap-3">
                 <div className="flex space-x-1.5">
-                  <div className="w-3 h-3 rounded-full bg-red-400"></div>
-                  <div className="w-3 h-3 rounded-full bg-amber-400"></div>
-                  <div className="w-3 h-3 rounded-full bg-emerald-400"></div>
+                  <div className="w-3 h-3 rounded-full bg-red-400" />
+                  <div className="w-3 h-3 rounded-full bg-amber-400" />
+                  <div className="w-3 h-3 rounded-full bg-emerald-400" />
                 </div>
-                <span className="text-xs font-mono font-bold text-gray-500">datalens-studio://live-interactive-preview</span>
+                <span className="text-xs font-mono font-bold text-gray-500">datalens.ai/analysis — Studio Workspace</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                  Live Studio Connected
-                </span>
-              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Deterministic Tools Ready
+              </span>
             </div>
 
-            {/* Generated High-Res 3D Dashboard Hero Image */}
-            <div className="relative w-full h-[320px] sm:h-[420px] rounded-2xl overflow-hidden mt-3 border border-gray-100 shadow-inner">
-              <Image 
-                src="/images/dashboard_hero.jpg" 
-                alt="DataLens AI 3D Analytics Dashboard"
+            <div className="relative w-full h-[340px] sm:h-[420px] rounded-2xl overflow-hidden mt-3 border border-gray-100 bg-slate-50">
+              <Image
+                src="/images/hero_prism_visual.jpg"
+                alt="DataLens AI optical analytics architecture"
                 fill
-                className="object-cover object-center group-hover:scale-102 transition-transform duration-700"
+                className="object-cover object-center group-hover:scale-105 transition-transform duration-700"
                 priority
               />
-              
-              {/* Overlay Interactive Callouts */}
-              <div className="absolute top-4 left-4 bg-white/90 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/60 shadow-md flex items-center gap-2 text-xs font-bold text-gray-800">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Quality Score: 96/100 Verified</span>
+
+              {/* Subtle Soft Overlay for Readability */}
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-900/20 via-transparent to-transparent pointer-events-none" />
+
+              {/* Floating Animated UI Overlay Card 1: Pre-Upload 8-Point Guard */}
+              <div className="animate-float-slow absolute top-4 left-4 sm:top-6 sm:left-6 bg-white/92 backdrop-blur-md p-3.5 rounded-2xl border border-white/80 shadow-lg max-w-[260px]">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-gray-900 mb-1.5">
+                  <FileCheck2 className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>8-Point File Safety Gate</span>
+                </div>
+                <div className="space-y-1 text-[11px] text-gray-600 font-medium">
+                  <div className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /><span>Format &amp; Encryption Verified</span></div>
+                  <div className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /><span>PII Columns Highlighted</span></div>
+                </div>
               </div>
 
-              <div className="absolute bottom-4 right-4 bg-white/90 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/60 shadow-md flex items-center gap-2 text-xs font-bold text-gray-900">
-                <BrainCircuit className="w-4 h-4 text-indigo-600" />
-                <span>AutoML Champion: GradientBoost (94.2% CV Acc)</span>
+              {/* Floating Animated UI Overlay Card 2: Quality + Lineage */}
+              <div className="hidden sm:block animate-float-reverse absolute top-6 right-6 bg-white/92 backdrop-blur-md p-3.5 rounded-2xl border border-white/80 shadow-lg">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-gray-900">
+                  <GitBranch className="w-4 h-4 text-indigo-600" />
+                  <span>SHA-256 Lineage &amp; Undo</span>
+                </div>
+                <p className="text-[11px] text-gray-500 mt-1 font-mono">v3 cleaned · 100% reproducible</p>
+              </div>
+
+              {/* Floating Bottom Overlay Card: Auto-Retrain + Local XAI */}
+              <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-[340px] bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-white/80 shadow-xl">
+                <div className="flex items-center justify-between text-xs font-bold text-gray-900 mb-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Activity className="w-4 h-4 text-emerald-600" />
+                    AutoML Self-Healing Loop
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px]">Verified CV</span>
+                </div>
+                <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden mb-1.5">
+                  <div className="h-full bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-500 rounded-full" style={{ width: '94%' }} />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-gray-600 font-medium">
+                  <span>Auto-Retrain + Local XAI + PSI Drift</span>
+                  <span className="font-mono font-bold text-indigo-700">Gap +0.4%</span>
+                </div>
               </div>
             </div>
 
-            {/* Quick Flow Launch Bar */}
-            <div className="mt-4 bg-gradient-to-r from-blue-50/80 to-indigo-50/80 border border-blue-200/80 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs font-semibold text-blue-900">
+            <div className="mt-4 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200/80 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs font-semibold text-blue-900">
               <div className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>One-click automated data science: Ingestion → Cleaning → Stats → AutoML → Presentation.</span>
+                <span>Every transformation requires human review &amp; saves verifiable history.</span>
               </div>
-              <Link 
-                href="/analysis" 
+              <Link
+                href="/analysis"
                 className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-sm transition"
               >
-                Launch Live Studio →
+                Upload or Connect DB &rarr;
               </Link>
             </div>
           </div>
-
         </div>
       </section>
 
-      {/* 3. KEY HIGHLIGHT METRICS */}
+      {/* 4. KEY PLATFORM METRICS */}
       <section className="py-12 bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-            <div className="p-4 rounded-2xl hover:bg-gray-50 transition">
-              <div className="text-4xl sm:text-5xl font-black text-gray-900 tracking-tight">10x</div>
-              <div className="text-sm font-semibold text-gray-500 mt-1">Faster Analysis Turnaround</div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
+              <div className="text-4xl font-black text-blue-600 tracking-tight">8</div>
+              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">Specialized Analytical Agents</div>
             </div>
-            <div className="p-4 rounded-2xl hover:bg-gray-50 transition">
-              <div className="text-4xl sm:text-5xl font-black text-blue-600 tracking-tight">8</div>
-              <div className="text-sm font-semibold text-gray-500 mt-1">Autonomous Specialized Agents</div>
+            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
+              <div className="text-4xl font-black text-indigo-600 tracking-tight">11</div>
+              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">MCP Database Connectors</div>
             </div>
-            <div className="p-4 rounded-2xl hover:bg-gray-50 transition">
-              <div className="text-4xl sm:text-5xl font-black text-emerald-600 tracking-tight">100%</div>
-              <div className="text-sm font-semibold text-gray-500 mt-1">Zero Target Data Leakage</div>
+            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
+              <div className="text-4xl font-black text-emerald-600 tracking-tight">5D</div>
+              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">Quality Intelligence + Diff Preview</div>
             </div>
-            <div className="p-4 rounded-2xl hover:bg-gray-50 transition">
-              <div className="text-4xl sm:text-5xl font-black text-purple-600 tracking-tight">1-Click</div>
-              <div className="text-sm font-semibold text-gray-500 mt-1">Executive PPTX & .pkl Export</div>
+            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
+              <div className="text-4xl font-black text-gray-900 tracking-tight">3-Stage</div>
+              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">Auto-Retrain &amp; Drift Guard</div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4. INTERACTIVE LIVE DATA SCIENCE SANDBOX */}
-      <section className="py-20 bg-gradient-to-b from-white to-gray-50/80 border-b border-gray-200">
+      {/* 5. 11 MCP DATABASE CONNECTORS SHOWCASE */}
+      <section id="mcp-connectors" className="py-20 bg-slate-50/70 border-b border-gray-200 scroll-mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-16">
-            <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-full uppercase tracking-wider">
-              Live Sandbox Simulator
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-5 space-y-6">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold uppercase tracking-wider">
+                <Server className="w-3.5 h-3.5" />
+                Unified Model Context Protocol
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight">
+                Connect Your Own Databases Securely via MCP
+              </h2>
+              <p className="text-gray-600 text-base leading-relaxed">
+                Browse schemas, preview bounded rows, run validated read-only SQL/JSON queries, and import multiple tables straight into the 8-agent workflow via Polars—without leaving DataLens AI.
+              </p>
+
+              {/* Clean Zero-Text 3D MCP Hub Visual */}
+              <div className="relative h-56 w-full rounded-3xl overflow-hidden border border-gray-200 bg-white shadow-sm group">
+                <Image
+                  src="/images/mcp_nodes_visual.jpg"
+                  alt="DataLens AI unified MCP database hub"
+                  fill
+                  className="object-cover object-center group-hover:scale-105 transition-transform duration-700"
+                />
+                <svg className="absolute inset-0 w-full h-full pointer-events-none opacity-60" viewBox="0 0 400 220" preserveAspectRatio="none">
+                  <path d="M 35 190 Q 200 110 365 35" stroke="#2563EB" strokeWidth="2" fill="none" className="animate-flow-dash" />
+                  <path d="M 35 35 Q 200 110 365 185" stroke="#10B981" strokeWidth="2" fill="none" className="animate-flow-dash" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 space-y-6">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {MCP_DATABASES.map((db) => (
+                  <div
+                    key={db.name}
+                    className="p-4 rounded-2xl bg-white border border-gray-200 hover:border-blue-300 hover:shadow-md transition-all group"
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-bold text-sm text-gray-900 group-hover:text-blue-700 transition-colors">{db.name}</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-gray-600">{db.category}</span>
+                    </div>
+                    <p className="text-[11px] text-gray-500 font-medium">{db.note}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white border border-gray-200 flex flex-wrap items-center justify-between gap-4 text-xs">
+                <div className="flex flex-wrap items-center gap-4 text-gray-700 font-semibold">
+                  <span className="inline-flex items-center gap-1.5"><Lock className="w-4 h-4 text-emerald-600" /> Encrypted Configs</span>
+                  <span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-blue-600" /> Read-Only Guard</span>
+                  <span className="inline-flex items-center gap-1.5"><Zap className="w-4 h-4 text-indigo-600" /> Parallel Polars Import</span>
+                </div>
+                <Link href="/analysis" className="font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1">
+                  Connect Database &rarr;
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. ENTERPRISE TRUST: VALIDATION, LINEAGE, XAI & DRIFT MONITORING */}
+      <section id="security-audit" className="py-20 bg-white border-b border-gray-200 scroll-mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-3xl mx-auto mb-14">
+            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full uppercase tracking-wider">
+              Built for Accuracy &amp; Auditability
             </span>
             <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight mt-3">
-              Test DataLens AI Logic in Real-Time
+              Zero Blind Trust. Every Result Is Checkable.
             </h2>
             <p className="text-gray-600 text-base mt-2">
-              Interact with our live AutoML benchmark chart, adjust data cleaning thresholds, and query conversational insights.
+              Designed around deterministic execution, explicit human approval gates, and verifiable provenance from upload to trained model.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="p-6 rounded-3xl border border-gray-200 bg-slate-50/50 hover:bg-white hover:shadow-lg transition-all">
+              <div className="w-11 h-11 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mb-4">
+                <FileCheck2 className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-gray-900 mb-2">8-Point Pre-Upload Gate</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Blocks disguised executables, encrypted/corrupt spreadsheets, and media files before ingestion while highlighting sensitive PII columns.
+              </p>
+            </div>
+
+            <div className="p-6 rounded-3xl border border-gray-200 bg-slate-50/50 hover:bg-white hover:shadow-lg transition-all">
+              <div className="w-11 h-11 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center mb-4">
+                <GitBranch className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-gray-900 mb-2">Version Lineage &amp; Recipe</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Tracks SHA-256 dataset versions and human approvals across agents with 1-click Undo Cleaning and downloadable JSON/Python replay scripts.
+              </p>
+            </div>
+
+            <div className="p-6 rounded-3xl border border-gray-200 bg-slate-50/50 hover:bg-white hover:shadow-lg transition-all">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-4">
+                <Activity className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-gray-900 mb-2">Local XAI &amp; Drift Monitor</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Explains individual predictions with counterfactual feature impacts and monitors new CSV batches for PSI &amp; KS distribution drift.
+              </p>
+            </div>
+
+            <div className="p-6 rounded-3xl border border-gray-200 bg-slate-50/50 hover:bg-white hover:shadow-lg transition-all">
+              <div className="w-11 h-11 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center mb-4">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-gray-900 mb-2">Numeric Grounding Check</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Verifies numbers cited in Agent 4 and Agent 8 AI narratives against computed datasets so unsupported numbers are immediately flagged.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 7. INTERACTIVE LIVE SANDBOX SIMULATOR */}
+      <section id="sandbox" className="py-20 bg-gradient-to-b from-white to-gray-50/80 border-b border-gray-200 scroll-mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-3xl mx-auto mb-14">
+            <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-full uppercase tracking-wider">
+              Interactive Preview
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight mt-3">
+              Preview Quality Scoring, AutoML &amp; Q&amp;A
+            </h2>
+            <p className="text-gray-600 text-base mt-2">
+              Interact with sample benchmark outputs, test quality sensitivity sliders, and inspect grounded AI insight examples.
             </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            
-            {/* Left: Interactive Recharts AutoML Benchmark Chart */}
             <div className="lg:col-span-7 bg-white p-6 sm:p-8 rounded-3xl border border-gray-200 shadow-sm flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <div>
                     <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                       <BarChart3 className="w-5 h-5 text-blue-600" />
                       AutoML Model Leaderboard (5-Fold CV)
                     </h3>
-                    <p className="text-xs text-gray-500 mt-0.5">Real-time benchmark with Overfitting Generalization Gap diagnostics</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Sample comparison with Generalization Gap &amp; Auto-Retrain selection</p>
                   </div>
                   <span className="text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full">
-                    Champion: GradientBoost
+                    Champion: HistGB + Ensemble
                   </span>
                 </div>
 
@@ -444,9 +663,9 @@ export default function Home() {
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                       <XAxis dataKey="name" stroke="#64748b" fontSize={12} tickLine={false} />
                       <YAxis domain={[75, 100]} stroke="#64748b" fontSize={12} tickLine={false} />
-                      <Tooltip 
-                        contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}
-                        formatter={(value: any) => [`${value}% CV Accuracy`, 'Score']}
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0' }}
+                        formatter={(value) => [`${String(value ?? '')}% CV Accuracy`, 'Score']}
                       />
                       <Bar dataKey="score" radius={[8, 8, 0, 0]}>
                         {SAMPLE_BENCHMARKS.map((entry, index) => (
@@ -469,15 +688,12 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Right: Live Interactive Quality & Chat Sandbox */}
             <div className="lg:col-span-5 space-y-6">
-              
-              {/* Interactive Health Score Slider Widget */}
               <div className="bg-white p-6 rounded-3xl border border-gray-200 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                     <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
-                    Interactive Data Health Tuner
+                    Interactive Quality Threshold Simulator
                   </h3>
                   <div className="text-xl font-black text-emerald-600 font-mono">
                     {simulatedScore}/100
@@ -490,11 +706,11 @@ export default function Home() {
                       <span>Missing Value Tolerance:</span>
                       <span className="font-mono text-gray-900">{nullThreshold}%</span>
                     </div>
-                    <input 
-                      type="range" 
-                      min="5" 
-                      max="40" 
-                      value={nullThreshold} 
+                    <input
+                      type="range"
+                      min="5"
+                      max="40"
+                      value={nullThreshold}
                       onChange={(e) => setNullThreshold(Number(e.target.value))}
                       className="w-full accent-blue-600 cursor-pointer"
                     />
@@ -505,12 +721,12 @@ export default function Home() {
                       <span>Outlier Sensitivity Threshold:</span>
                       <span className="font-mono text-gray-900">{outlierSensitivity.toFixed(1)}σ</span>
                     </div>
-                    <input 
-                      type="range" 
-                      min="1.5" 
-                      max="3.5" 
-                      step="0.1" 
-                      value={outlierSensitivity} 
+                    <input
+                      type="range"
+                      min="1.5"
+                      max="3.5"
+                      step="0.1"
+                      value={outlierSensitivity}
                       onChange={(e) => setOutlierSensitivity(Number(e.target.value))}
                       className="w-full accent-indigo-600 cursor-pointer"
                     />
@@ -519,85 +735,68 @@ export default function Home() {
 
                 <div className="mt-4 p-3 bg-emerald-50 text-emerald-800 rounded-xl text-xs font-medium border border-emerald-200 flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Calculated Quality: <strong>{simulatedScore >= 90 ? 'Optimal Grade A' : 'Good Grade B'}</strong> (Safe for ML)</span>
+                  <span>Estimated Readiness: <strong>{simulatedScore >= 90 ? 'Optimal Grade A' : 'Good Grade B'}</strong></span>
                 </div>
               </div>
 
-              {/* Interactive Agent 5 Q&A Sandbox */}
               <div className="bg-white p-6 rounded-3xl border border-gray-200 shadow-sm">
                 <h3 className="text-base font-bold text-gray-900 flex items-center gap-2 mb-3">
                   <Bot className="w-4 h-4 text-purple-600" />
-                  Agent 5 Conversational Intelligence
+                  Sample Grounded AI Insights
                 </h3>
 
                 <div className="flex flex-wrap gap-2 mb-3">
-                  <button 
-                    onClick={() => handleSimulatedAsk("Which feature has the strongest influence on model predictions?")}
-                    className="text-[11px] font-semibold bg-gray-100 hover:bg-blue-50 hover:text-blue-700 p-2 rounded-lg transition border border-gray-200"
+                  <button
+                    type="button"
+                    onClick={() => handleSimulatedAsk("Which feature drives predictions most?")}
+                    className={`text-[11px] font-semibold p-2 rounded-lg transition border ${
+                      simulatedQuestion.includes('feature') ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-gray-100 hover:bg-blue-50 border-gray-200'
+                    }`}
                   >
-                    💬 Feature Importance?
+                    Local XAI Drivers?
                   </button>
-                  <button 
-                    onClick={() => handleSimulatedAsk("Did you detect any significant outliers in Transaction Amount?")}
-                    className="text-[11px] font-semibold bg-gray-100 hover:bg-blue-50 hover:text-blue-700 p-2 rounded-lg transition border border-gray-200"
+                  <button
+                    type="button"
+                    onClick={() => handleSimulatedAsk("Show multivariate anomalies found")}
+                    className={`text-[11px] font-semibold p-2 rounded-lg transition border ${
+                      simulatedQuestion.includes('anomalies') ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-gray-100 hover:bg-blue-50 border-gray-200'
+                    }`}
                   >
-                    💬 Outlier Report?
+                    Multivariate Anomalies?
                   </button>
                 </div>
 
-                {/* Chat Bubble Result */}
-                <div className="p-3.5 bg-gray-50 rounded-2xl border border-gray-200 text-xs text-gray-800 leading-relaxed min-h-[64px] flex items-center">
+                <div className="p-3.5 bg-gray-50 rounded-2xl border border-gray-200 text-xs text-gray-800 leading-relaxed min-h-[68px] flex items-center">
                   {isSimulatingChat ? (
                     <div className="flex items-center gap-2 text-gray-500 animate-pulse font-medium">
-                      <div className="w-2 h-2 rounded-full bg-purple-600 animate-ping"></div>
-                      Agent 5 is querying dataset statistics...
+                      <div className="w-2 h-2 rounded-full bg-purple-600 animate-ping" />
+                      Checking verified statistics...
                     </div>
                   ) : (
-                    <div>{simulatedAnswer || "Click a sample question above to see Agent 5 contextual analysis in real-time."}</div>
+                    <div>{simulatedAnswer || "Click a question above to inspect grounded AI output."}</div>
                   )}
                 </div>
               </div>
-
             </div>
-
           </div>
-
         </div>
       </section>
 
-      {/* 5. INTERACTIVE 8-AGENT PIPELINE EXPLORER WITH 3D NETWORK ILLUSTRATION */}
-      <section id="agent-pipeline" className="py-20 bg-gray-50/70 border-b border-gray-200 scroll-mt-10">
+      {/* 8. INTERACTIVE 8-AGENT PIPELINE EXPLORER */}
+      <section id="agent-pipeline" className="py-20 bg-gray-50/70 border-b border-gray-200 scroll-mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-16">
+          <div className="text-center max-w-3xl mx-auto mb-12">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold uppercase tracking-wider mb-3">
-              Interactive Workflow Engine
+              End-to-End Orchestration
             </div>
             <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight">
-              The 8 Autonomous AI Agents
+              The 8 Collaborative AI Agents
             </h2>
             <p className="text-gray-600 text-base sm:text-lg mt-3">
-              Click any agent below to inspect its mathematical foundation, inputs, outputs, and live simulated execution.
+              Select any stage below to inspect its deterministic analytical tools, safety gates, and outputs.
             </p>
           </div>
 
-          {/* 3D Multi-Agent Visual Architecture Banner */}
-          <div className="relative w-full h-64 sm:h-80 rounded-3xl overflow-hidden mb-10 border border-gray-200 shadow-md group">
-            <Image 
-              src="/images/multiagent_network.jpg" 
-              alt="DataLens AI Autonomous Multi-Agent Collaborative Architecture"
-              fill
-              className="object-cover object-center group-hover:scale-102 transition-transform duration-700"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-gray-950/70 via-transparent to-transparent flex items-end p-6">
-              <div className="text-white">
-                <span className="text-xs font-bold uppercase tracking-wider text-blue-300">Autonomous Multi-Agent Workflow</span>
-                <h3 className="text-xl sm:text-2xl font-black">Coordinated Autonomous Pipeline from Ingestion to Executive Presentation</h3>
-              </div>
-            </div>
-          </div>
-
-          {/* Agent Selection Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
             {AGENTS.map((agent) => {
               const isSelected = selectedAgent.id === agent.id;
@@ -605,15 +804,16 @@ export default function Home() {
               return (
                 <button
                   key={agent.id}
+                  type="button"
                   onClick={() => setSelectedAgent(agent)}
                   className={`p-4 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between ${
-                    isSelected 
-                      ? 'bg-white border-blue-600 shadow-md ring-2 ring-blue-500/20 transform -translate-y-1' 
-                      : 'bg-white/80 border-gray-200 hover:bg-white hover:border-gray-300 hover:shadow-xs'
+                    isSelected
+                      ? 'bg-white border-blue-600 shadow-md ring-2 ring-blue-500/20 transform -translate-y-1'
+                      : 'bg-white/85 border-gray-200 hover:bg-white hover:border-gray-300 hover:shadow-xs'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-3">
-                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${isSelected ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'}`}>
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${isSelected ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'}`}>
                       <IconComponent className="w-5 h-5" />
                     </div>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSelected ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-600'}`}>
@@ -631,10 +831,8 @@ export default function Home() {
             })}
           </div>
 
-          {/* Active Agent Interactive Detail Panel */}
-          <div className="bg-white border border-gray-200 rounded-3xl p-6 sm:p-10 shadow-lg relative overflow-hidden animate-fade-in">
+          <div className="bg-white border border-gray-200 rounded-3xl p-6 sm:p-10 shadow-lg relative overflow-hidden">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              
               <div className="lg:col-span-7 space-y-6">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className={`px-3 py-1 rounded-full text-xs font-bold border ${selectedAgent.bgColor}`}>
@@ -651,7 +849,6 @@ export default function Home() {
                   {selectedAgent.description}
                 </p>
 
-                {/* Key Technical Specifications */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                   {selectedAgent.metrics.map((m, i) => (
                     <div key={i} className="bg-gray-50 p-3.5 rounded-xl border border-gray-200">
@@ -661,25 +858,24 @@ export default function Home() {
                   ))}
                 </div>
 
-                <div className="pt-4 flex items-center gap-4">
-                  <Link 
-                    href={`/analysis`}
+                <div className="pt-2">
+                  <Link
+                    href="/analysis"
                     className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-md transition inline-flex items-center gap-2"
                   >
-                    <span>Run {selectedAgent.name.split(':')[0]} in Studio</span>
+                    <span>Start in Analysis Studio</span>
                     <ArrowRight className="w-4 h-4" />
                   </Link>
                 </div>
               </div>
 
-              {/* Simulated Live Agent Output Box */}
               <div className="lg:col-span-5 bg-slate-900 text-slate-100 rounded-2xl p-6 border border-slate-800 shadow-inner font-mono text-xs">
                 <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
                   <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></div>
-                    <span className="text-slate-400 font-bold uppercase tracking-wider">Agent Execution Stream</span>
+                    <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="text-slate-400 font-bold uppercase tracking-wider">Deterministic Trace</span>
                   </div>
-                  <span className="text-[10px] text-slate-500">v2.4 Engine</span>
+                  <span className="text-[10px] text-slate-500">Agent {selectedAgent.id}/8</span>
                 </div>
 
                 <div className="space-y-3">
@@ -690,96 +886,89 @@ export default function Home() {
                     {selectedAgent.sampleOutput.details}
                   </div>
                   <div className="text-[11px] text-slate-500 pt-2 flex items-center justify-between">
-                    <span>Validation Guard: PASSED</span>
-                    <span className="text-emerald-400 font-bold">Latency: 42ms</span>
+                    <span>Audit Gate: ENABLED</span>
+                    <span className="text-emerald-400 font-bold">Reproducible</span>
                   </div>
                 </div>
               </div>
-
             </div>
           </div>
-
         </div>
       </section>
 
-      {/* 6. SAMPLE DATASET QUICK LAUNCH */}
+      {/* 9. WORKFLOW STARTER CARDS */}
       <section className="py-20 bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-16">
+          <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1 rounded-full uppercase tracking-wider">
-              Instant Launch
+              Ready-to-Run Studio
             </span>
             <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight mt-3">
-              Experience the Full Analysis Workflow
+              Analyze Files, Databases, or Demo Datasets
             </h2>
             <p className="text-gray-600 text-base mt-2">
-              Ready to analyze your files? Launch into DataLens Studio now.
+              Jump directly into DataLens Studio with your own tabular files, live DB tables, or built-in sample datasets.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
-            
             <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm hover:shadow-md transition">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-lg mb-4">
-                📊
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
+                <BarChart3 className="w-5 h-5" />
               </div>
-              <h3 className="text-lg font-bold text-gray-900 mb-2">E-Commerce & Retail Sales</h3>
+              <h3 className="text-lg font-bold text-gray-900 mb-2">E-Commerce &amp; Retail Sales</h3>
               <p className="text-xs text-gray-600 mb-6 leading-relaxed">
-                Multi-table orders and customer records. Perfect for evaluating relational key joins and sales correlation matrices.
+                Evaluate multi-table order &amp; customer joins, correlation heatmaps, time-series spikes, and revenue forecasts.
               </p>
-              <Link 
+              <Link
                 href="/analysis"
                 className="w-full py-2.5 bg-gray-100 hover:bg-blue-600 hover:text-white text-gray-900 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1"
               >
-                Upload E-Commerce Data →
+                Open E-Commerce Workflow &rarr;
               </Link>
             </div>
 
             <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm hover:shadow-md transition">
-              <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold text-lg mb-4">
-                🏥
+              <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center mb-4">
+                <Activity className="w-5 h-5" />
               </div>
-              <h3 className="text-lg font-bold text-gray-900 mb-2">Healthcare & Clinical Outcomes</h3>
+              <h3 className="text-lg font-bold text-gray-900 mb-2">Healthcare &amp; Diagnostics</h3>
               <p className="text-xs text-gray-600 mb-6 leading-relaxed">
-                Clinical test parameters and patient records. Evaluates statistical hypothesis tests (ANOVA/T-Tests) and outlier repair.
+                Run ANOVA/T-tests, Isolation Forest outlier discovery, numeric domain checks, and clinical classification models.
               </p>
-              <Link 
+              <Link
                 href="/analysis"
                 className="w-full py-2.5 bg-gray-100 hover:bg-blue-600 hover:text-white text-gray-900 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1"
               >
-                Upload Healthcare Data →
+                Open Healthcare Workflow &rarr;
               </Link>
             </div>
 
             <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm hover:shadow-md transition">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-lg mb-4">
-                💳
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+                <ShieldCheck className="w-5 h-5" />
               </div>
-              <h3 className="text-lg font-bold text-gray-900 mb-2">Customer Churn & Finance</h3>
+              <h3 className="text-lg font-bold text-gray-900 mb-2">Customer Churn &amp; Finance</h3>
               <p className="text-xs text-gray-600 mb-6 leading-relaxed">
-                Classification target with imbalanced distributions. Tests mutual info leakage scans and AutoML cross-validation.
+                Audit target leakage, trigger class-balanced Auto-Retrain when accuracy lags, and monitor PSI/KS drift on new data.
               </p>
-              <Link 
+              <Link
                 href="/analysis"
                 className="w-full py-2.5 bg-gray-100 hover:bg-blue-600 hover:text-white text-gray-900 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1"
               >
-                Upload Financial Data →
+                Open Finance Workflow &rarr;
               </Link>
             </div>
-
           </div>
-
         </div>
       </section>
 
-      {/* 7. FREQUENTLY ASKED QUESTIONS ACCORDION */}
-      <section className="py-20 bg-gray-50/70 border-b border-gray-200">
+      {/* 10. FAQ ACCORDION */}
+      <section id="faq" className="py-20 bg-gray-50/70 border-b border-gray-200 scroll-mt-16">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          
           <div className="text-center mb-12">
             <h2 className="text-3xl font-black text-gray-900 tracking-tight">Frequently Asked Questions</h2>
-            <p className="text-gray-600 text-sm mt-2">Everything you need to know about DataLens AI architecture and algorithms.</p>
+            <p className="text-gray-600 text-sm mt-2">Core questions about validation, MCP security, AutoML retraining, and auditability.</p>
           </div>
 
           <div className="space-y-4">
@@ -787,7 +976,8 @@ export default function Home() {
               const isOpen = openFaq === index;
               return (
                 <div key={index} className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => setOpenFaq(isOpen ? null : index)}
                     className="w-full p-5 text-left font-bold text-gray-900 flex justify-between items-center text-sm sm:text-base hover:bg-gray-50/80 transition"
                   >
@@ -803,49 +993,49 @@ export default function Home() {
               );
             })}
           </div>
-
         </div>
       </section>
 
-      {/* 8. FINAL CALL TO ACTION */}
-      <section className="py-20 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white text-center">
+      {/* 11. FINAL CALL TO ACTION */}
+      <section
+        className="py-20 text-white text-center relative overflow-hidden"
+        style={{ backgroundImage: 'linear-gradient(135deg, #1E1B4B 0%, #0066FF 52%, #8B5CF6 100%)' }}
+      >
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <h2 className="text-3xl sm:text-5xl font-black tracking-tight mb-6">
-            Transform Raw Data into Verified Intelligence
+            From Raw Data to Verified Intelligence
           </h2>
-          <p className="text-lg text-blue-100 max-w-2xl mx-auto mb-10 leading-relaxed font-normal">
-            Experience the automated 8-agent data science workflow in action. Zero setup required.
+          <p className="text-lg text-blue-100 max-w-2xl mx-auto mb-10 leading-relaxed">
+            Upload a file or connect your database in DataLens Studio—with full lineage, human approval gates, and reproducible exports.
           </p>
           <Link
             href="/analysis"
-            className="inline-flex items-center gap-2 px-10 py-4 bg-white text-blue-700 hover:bg-gray-100 text-base font-extrabold rounded-2xl shadow-xl shadow-indigo-950/20 transition-all transform hover:scale-105"
+            className="inline-flex items-center gap-2 px-10 py-4 bg-white text-blue-700 hover:bg-gray-100 text-base font-extrabold rounded-2xl shadow-xl transition-all transform hover:scale-105"
           >
-            <span>Get Started in DataLens Studio</span>
+            <span>Open DataLens Studio</span>
             <ArrowRight className="w-5 h-5" />
           </Link>
         </div>
       </section>
 
-      {/* 9. FOOTER */}
+      {/* 12. BRANDED FOOTER */}
       <footer className="bg-white border-t border-gray-200 py-12 text-sm text-gray-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex flex-col">
-            <span className="font-bold text-gray-900 text-base">DataLens AI</span>
-            <span className="text-xs text-gray-400">AI-Powered Automated Data Analysis Platform</span>
-          </div>
-          <div className="flex items-center space-x-6 text-xs font-medium text-gray-600">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
+          <DataLensLogo size="sm" showTagline={true} animated={false} />
+          <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-medium text-gray-600">
             <Link href="/analysis" className="hover:text-blue-600">Analysis Studio</Link>
+            <span>•</span>
+            <a href="#mcp-connectors" className="hover:text-blue-600">11 MCP Connectors</a>
             <span>•</span>
             <a href="#agent-pipeline" className="hover:text-blue-600">8-Agent Architecture</a>
             <span>•</span>
-            <span className="text-emerald-600 font-semibold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span className="text-emerald-600 font-semibold inline-flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
               All Systems Operational
             </span>
           </div>
         </div>
       </footer>
-
     </div>
   );
 }

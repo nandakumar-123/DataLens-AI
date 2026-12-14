@@ -1,6 +1,6 @@
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 
 def analyze_ml_potential(df: pd.DataFrame) -> Dict[str, Any]:
     """
@@ -82,22 +82,52 @@ def check_imbalance(df: pd.DataFrame, target: str) -> Dict[str, Any]:
 
 def detect_leakage(df: pd.DataFrame, target: str, features: List[str]) -> List[Dict[str, str]]:
     """
-    Detects potential data leakage (e.g. features highly correlated with target).
+    Detects potential data leakage for BOTH numeric features (Pearson correlation)
+    and categorical/text features (conditional target purity & normalized mutual information).
     """
-    warnings = []
-    
-    if pd.api.types.is_numeric_dtype(df[target]):
-        # Check correlations
-        for f in features:
-            if pd.api.types.is_numeric_dtype(df[f]):
-                # compute correlation
-                corr = df[target].corr(df[f])
-                if abs(corr) > 0.95:
+    warnings: List[Dict[str, str]] = []
+    if target not in df.columns or df.empty:
+        return warnings
+
+    is_num_target = pd.api.types.is_numeric_dtype(df[target]) and not pd.api.types.is_bool_dtype(df[target])
+    is_cat_target = (not is_num_target) or (df[target].nunique(dropna=True) <= 20)
+
+    for f in features:
+        if f not in df.columns or f == target:
+            continue
+        is_num_feat = pd.api.types.is_numeric_dtype(df[f]) and not pd.api.types.is_bool_dtype(df[f])
+
+        # 1. Numeric-Numeric Pearson correlation leakage
+        if is_num_target and is_num_feat:
+            corr = df[target].corr(df[f])
+            if pd.notna(corr) and abs(corr) > 0.95:
+                warnings.append({
+                    "feature": f,
+                    "reason": f"Extremely high correlation ({corr:.2f}) with target. This may be a target-derived feature causing data leakage.",
+                })
+                continue
+
+        # 2. Categorical-to-Target deterministic leakage (purity / NMI on bounded rows)
+        if is_cat_target and (not is_num_feat or df[f].nunique(dropna=True) <= 20):
+            pair = df[[f, target]].dropna().head(5000)
+            n_pair = len(pair)
+            f_unique = pair[f].nunique()
+            if n_pair >= 12 and 2 <= f_unique <= max(15, int(0.4 * n_pair)):
+                # Measure how deterministically knowing f predicts target
+                grouped = pair.groupby(f)[target].agg(["count", lambda s: s.value_counts().iloc[0]])
+                grouped.columns = ["count", "top_count"]
+                purity = float(grouped["top_count"].sum() / max(n_pair, 1))
+                # Also check baseline majority accuracy so high imbalance doesn't false-trigger
+                baseline_acc = float(pair[target].value_counts(normalize=True).iloc[0])
+                if purity >= 0.96 and (purity - baseline_acc) >= 0.12:
                     warnings.append({
                         "feature": f,
-                        "reason": f"Extremely high correlation ({corr:.2f}) with target. This may be a target-derived feature causing data leakage."
+                        "reason": (
+                            f"Categorical/discrete leakage suspected: feature '{f}' predicts '{target}' "
+                            f"with {purity * 100:.1f}% conditional purity (baseline {baseline_acc * 100:.1f}%)."
+                        ),
                     })
-                    
+
     return warnings
 
 def recommend_preprocessing(df: pd.DataFrame, features: List[str]) -> Dict[str, Any]:
@@ -118,3 +148,55 @@ def recommend_preprocessing(df: pd.DataFrame, features: List[str]) -> Dict[str, 
         "categorical_imputer": "most_frequent",
         "categorical_encoder": "OneHotEncoder"
     }
+
+
+def suggest_feature_engineering(df: pd.DataFrame, features: List[str], target: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Suggests safe, deterministic engineered features (date parts & log1p for skewed positives)."""
+    suggestions: List[Dict[str, Any]] = []
+    for col in features:
+        if col not in df.columns or col == target:
+            continue
+        if "date" in col.lower() or "time" in col.lower():
+            parsed = pd.to_datetime(df[col].dropna().head(30), errors="coerce", format="mixed")
+            if parsed.notna().mean() >= 0.7:
+                suggestions.append({
+                    "id": f"date_parts::{col}",
+                    "source_column": col,
+                    "operation": "date_parts",
+                    "new_columns": [f"{col}_month", f"{col}_dayofweek"],
+                    "reason": f"Extract calendar month and day-of-week signals from '{col}'.",
+                })
+                continue
+        if pd.api.types.is_numeric_dtype(df[col]) and not pd.api.types.is_bool_dtype(df[col]):
+            series = df[col].dropna()
+            if len(series) >= 10 and (series >= 0).all() and abs(float(series.skew())) > 1.2:
+                suggestions.append({
+                    "id": f"log1p::{col}",
+                    "source_column": col,
+                    "operation": "log1p",
+                    "new_columns": [f"{col}_log1p"],
+                    "reason": f"Reduce right-skewness (skew={series.skew():.2f}) in '{col}' via log1p.",
+                })
+    return suggestions[:8]
+
+
+def apply_feature_engineering(df: pd.DataFrame, operation_ids: List[str]) -> Tuple[pd.DataFrame, List[str]]:
+    """Applies approved feature engineering operations and returns (updated_df, added_columns)."""
+    out = df.copy()
+    added: List[str] = []
+    for op_id in operation_ids:
+        if "::" not in op_id:
+            continue
+        op, col = op_id.split("::", 1)
+        if col not in out.columns:
+            continue
+        if op == "date_parts":
+            dt = pd.to_datetime(out[col], errors="coerce", format="mixed")
+            out[f"{col}_month"] = dt.dt.month.fillna(0).astype(int)
+            out[f"{col}_dayofweek"] = dt.dt.dayofweek.fillna(0).astype(int)
+            added.extend([f"{col}_month", f"{col}_dayofweek"])
+        elif op == "log1p":
+            vals = pd.to_numeric(out[col], errors="coerce").fillna(0.0).clip(lower=0.0)
+            out[f"{col}_log1p"] = np.log1p(vals)
+            added.append(f"{col}_log1p")
+    return out, added
