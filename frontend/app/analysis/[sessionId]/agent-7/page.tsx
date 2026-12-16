@@ -14,6 +14,9 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
   const [isTraining, setIsTraining] = useState(false);
   const [trainProgress, setTrainProgress] = useState<string[]>([]);
   const [trainResult, setTrainResult] = useState<Agent7TrainResponse | null>(null);
+  const [selectedToImprove, setSelectedToImprove] = useState<Set<string>>(new Set());
+  const [useAiBoost, setUseAiBoost] = useState(true);
+  const [isImproving, setIsImproving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,11 +59,34 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
     try {
       const res = await analysisApi.agent7Train(sessionId, Array.from(selectedModels));
       setTrainResult(res);
+      setSelectedToImprove(new Set((res.trained_models || []).map((m: any) => m.name)));
       setTrainProgress(prev => [...prev.slice(0, 2), "✓ Models trained successfully!", "✓ Evaluated models", "✓ Selected best model"]);
     } catch (err: any) {
       setError(err.message || "Training failed");
     } finally {
       setIsTraining(false);
+    }
+  };
+
+  const toggleImproveModel = (modelName: string) => {
+    const next = new Set(selectedToImprove);
+    if (next.has(modelName)) next.delete(modelName);
+    else next.add(modelName);
+    setSelectedToImprove(next);
+  };
+
+  const handleImproveModels = async (modelsToImprove: string[]) => {
+    if (modelsToImprove.length === 0) return;
+    setIsImproving(true);
+    setError(null);
+    try {
+      const res = await analysisApi.agent7Improve(sessionId, modelsToImprove, useAiBoost);
+      setTrainResult(res);
+      setSelectedToImprove(new Set((res.trained_models || []).map((m: any) => m.name)));
+    } catch (err: any) {
+      setError(err.message || "Model improvement failed");
+    } finally {
+      setIsImproving(false);
     }
   };
 
@@ -440,8 +466,12 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                 </div>
                 
                 <div className="flex gap-4">
-                  <button onClick={startTraining} className="bg-gray-900 hover:bg-gray-800 text-white px-4 py-2 rounded-lg text-sm font-semibold transition">
-                    ↻ Try Training Again
+                  <button
+                    onClick={() => handleImproveModels((trainResult.trained_models || []).map((m: any) => m.name))}
+                    disabled={isImproving}
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition disabled:opacity-50"
+                  >
+                    {isImproving ? "Improving All Models..." : "⚡ Improve All Models"}
                   </button>
                   <button onClick={() => router.push(`/analysis/${sessionId}/agent-6`)} className="bg-white hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg text-sm font-semibold transition border border-gray-300">
                     ← Review ML Preparation (Agent 6)
@@ -451,6 +481,60 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
             )}
 
             <div className="space-y-6">
+              {/* Before vs After Improvement Report */}
+              {(trainResult as any).improvement_report?.length > 0 && (
+                <div className="bg-gradient-to-r from-emerald-50/90 via-white to-indigo-50/90 border border-emerald-200 rounded-2xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-extrabold text-emerald-900 flex items-center gap-2">
+                      <span>✨</span> Before → After Improvement Results
+                    </h3>
+                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                      {(trainResult as any).improvement_report.filter((r: any) => r.changed).length} of {(trainResult as any).improvement_report.length} updated
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(trainResult as any).improvement_report.map((rep: any, rIdx: number) => {
+                      const beforePct = rep.before_cv <= 1 && rep.before_cv >= 0 ? `${(rep.before_cv * 100).toFixed(1)}%` : rep.before_cv.toFixed(3);
+                      const afterPct = rep.after_cv <= 1 && rep.after_cv >= 0 ? `${(rep.after_cv * 100).toFixed(1)}%` : rep.after_cv.toFixed(3);
+                      const cvDiff = rep.after_cv - rep.before_cv;
+                      const gapDiff = rep.before_gap - rep.after_gap;
+                      return (
+                        <div
+                          key={`${rep.model}-${rIdx}`}
+                          className={`p-3.5 rounded-xl border bg-white ${rep.changed ? 'border-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.18)]' : 'border-gray-200'}`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className="font-bold text-gray-900 text-sm">{rep.model}</span>
+                            {rep.changed ? (
+                              <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                {cvDiff > 0 ? `+${(cvDiff * 100).toFixed(1)}% CV` : gapDiff > 0.01 ? `Gap -${(gapDiff * 100).toFixed(1)}%` : 'Updated'}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                                Already Optimal
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2 rounded-lg border border-slate-100 mb-2">
+                            <div>
+                              <span className="text-gray-400 font-semibold block text-[10px] uppercase">Before</span>
+                              <span className="font-mono font-bold text-gray-700">CV {beforePct}</span>
+                              <span className="text-gray-500 block text-[11px]">{rep.before_status} (Gap {(rep.before_gap * 100).toFixed(1)}%)</span>
+                            </div>
+                            <div>
+                              <span className="text-emerald-700 font-semibold block text-[10px] uppercase">After</span>
+                              <span className="font-mono font-bold text-emerald-700">CV {afterPct}</span>
+                              <span className="text-emerald-700 block text-[11px]">{rep.after_status} (Gap {(rep.after_gap * 100).toFixed(1)}%)</span>
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-gray-600 leading-snug">{rep.notes}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Model Comparison Table */}
               <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
                 <div className="p-4 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
@@ -470,6 +554,46 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                     </span>
                   )}
                 </div>
+                  {recommendData.problem_type && (
+                    <div className="px-5 py-3 bg-indigo-50/70 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        <span className="font-bold text-indigo-900">ML Engineer Improvement:</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedToImprove(new Set((trainResult.trained_models || []).map((m: any) => m.name)))}
+                          className="px-2.5 py-1 rounded bg-white border border-indigo-200 text-indigo-700 font-semibold hover:bg-indigo-100"
+                        >
+                          Select All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedToImprove(new Set())}
+                          className="px-2.5 py-1 rounded bg-white border border-gray-200 text-gray-600 font-semibold hover:bg-gray-100"
+                        >
+                          Clear
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 font-semibold text-indigo-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={useAiBoost}
+                            onChange={(e) => setUseAiBoost(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded border-indigo-300 text-indigo-600"
+                          />
+                          <span>AI Boost (Feature Eng + Ensemble)</span>
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleImproveModels(Array.from(selectedToImprove))}
+                        disabled={isImproving || selectedToImprove.size === 0}
+                        className="px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs disabled:opacity-50"
+                      >
+                        {isImproving
+                          ? "Improving Selected Models..."
+                          : `Improve Selected (${selectedToImprove.size})`}
+                      </button>
+                    </div>
+                  )}
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
                     <thead className="text-xs text-gray-600 bg-gray-50 uppercase font-semibold border-b border-gray-200">
@@ -501,12 +625,13 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                             <th className="px-5 py-3.5">Davies-Bouldin</th>
                           </>
                         )}
+                        <th className="px-4 py-3.5">Select</th>
                         <th className="px-5 py-3.5">Fit Diagnosis</th>
-                        <th className="px-5 py-3.5">Decision</th>
+                        <th className="px-5 py-3.5">Actions &amp; Downloads</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 bg-white">
-                      {trainResult.trained_models.sort((a: any,b: any) => (b.cv_score ?? b.main_score) - (a.cv_score ?? a.main_score)).map((m: any) => {
+                      {[...trainResult.trained_models].sort((a: any,b: any) => (b.cv_score ?? b.main_score) - (a.cv_score ?? a.main_score)).map((m: any) => {
                         const isBest = m.model_id === trainResult.best_model?.model_id;
                         const trainPct = (m.main_score <= 1 && m.main_score >= 0) ? `${(m.main_score * 100).toFixed(1)}%` : m.main_score.toFixed(3);
                         const cvPct = (m.cv_score !== undefined && m.cv_score <= 1 && m.cv_score >= 0) ? `${(m.cv_score * 100).toFixed(1)}%` : (m.cv_score !== undefined ? m.cv_score.toFixed(3) : '-');
@@ -520,6 +645,11 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                                 <span className="font-bold text-gray-900">{m.name}</span>
                                 {isBest && <span className="text-emerald-800 text-xs bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full font-bold">★ Best</span>}
                                 {m.is_fallback && <span className="text-xs text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">auto-fallback</span>}
+                                {m.just_improved && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full shadow-[0_0_12px_rgba(16,185,129,0.45)] animate-pulse">
+                                    ✨ {m.cv_delta > 0 ? `+${(m.cv_delta * 100).toFixed(1)}% CV` : (m.gap_delta > 0.01 ? `Gap -${(m.gap_delta * 100).toFixed(1)}%` : 'Tuned')}
+                                  </span>
+                                )}
                               </div>
                             </td>
                             {recommendData.problem_type === 'classification' ? (
@@ -576,6 +706,15 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                                 </td>
                               </>
                             )}
+                            <td className="px-4 py-4">
+                              <input
+                                type="checkbox"
+                                checked={selectedToImprove.has(m.name)}
+                                onChange={() => toggleImproveModel(m.name)}
+                                className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                title={`Select ${m.name} to improve`}
+                              />
+                            </td>
                             <td className="px-5 py-4">
                               <span className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center gap-1 ${
                                 m.status.includes('Severe Overfitting') ? 'bg-rose-50 text-rose-700 border border-rose-200' :
@@ -589,11 +728,31 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                               </span>
                             </td>
                             <td className="px-5 py-4">
-                              {isBest ? (
-                                <span className="text-emerald-800 font-bold text-xs bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-md">★ Selected</span>
-                              ) : (
-                                <span className="text-gray-400 text-xs font-medium">Alternative</span>
-                              )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleImproveModels([m.name])}
+                                  disabled={isImproving}
+                                  className="px-2.5 py-1 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 disabled:opacity-50"
+                                >
+                                  {isImproving ? "Improving..." : "Improve"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownload(m.model_id)}
+                                  title={`Download ${m.name} (.pkl) — Live CV: ${cvPct}`}
+                                  className="px-2.5 py-1 rounded-md text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
+                                >
+                                  .pkl ({cvPct})
+                                </button>
+                                <a
+                                  href={analysisApi.getAgent7BundleUrl(sessionId, m.model_id)}
+                                  title={`Download ${m.name} inference bundle (.zip) — Live CV: ${cvPct}`}
+                                  className="px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                                >
+                                  .zip ({cvPct})
+                                </a>
+                              </div>
                             </td>
                           </tr>
                         );

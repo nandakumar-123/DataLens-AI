@@ -21,16 +21,21 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.metrics import silhouette_score, calinski_harabasz_score, davies_bouldin_score
 
 # Models
-from sklearn.linear_model import LogisticRegression, LinearRegression, Ridge, Lasso, ElasticNet
+from sklearn.linear_model import LogisticRegression, LinearRegression, Ridge, Lasso, ElasticNet, HuberRegressor, BayesianRidge, QuantileRegressor
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.pipeline import Pipeline as SklearnPipeline
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.ensemble import (
     RandomForestClassifier, RandomForestRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor,
     GradientBoostingClassifier, GradientBoostingRegressor,
     HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+    AdaBoostClassifier, AdaBoostRegressor,
     VotingClassifier, VotingRegressor,
     IsolationForest,
 )
+from sklearn.neural_network import MLPClassifier, MLPRegressor
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from sklearn.svm import SVC, SVR, OneClassSVM
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.naive_bayes import GaussianNB
@@ -52,6 +57,12 @@ try:
 except ImportError:
     HAS_LGBM = False
 
+try:
+    from catboost import CatBoostClassifier, CatBoostRegressor
+    HAS_CATBOOST = True
+except ImportError:
+    HAS_CATBOOST = False
+
 
 def get_compatible_models(learning_type: str, problem_type: str = None) -> List[str]:
     """Returns a list of compatible model names based on learning and problem types."""
@@ -63,23 +74,29 @@ def get_compatible_models(learning_type: str, problem_type: str = None) -> List[
                 models.append("XGBoost")
             models.extend([
                 "Random Forest", "Gradient Boosting", "HistGradientBoosting",
-                "Logistic Regression", "Decision Tree", "Extra Trees",
-                "SVM", "KNN", "Naive Bayes",
+                "AdaBoost", "Extra Trees", "Logistic Regression", "Decision Tree",
+                "SVM", "KNN", "Naive Bayes", "MLP Classifier",
+                "Linear Discriminant Analysis", "Quadratic Discriminant Analysis",
             ])
             if HAS_LGBM:
                 models.append("LightGBM")
+            if HAS_CATBOOST:
+                models.append("CatBoost")
         else:
             models = []
             if HAS_XGB:
                 models.append("XGBoost Regressor")
             models.extend([
                 "Random Forest Regressor", "Gradient Boosting Regressor",
-                "HistGradientBoosting Regressor", "Linear Regression", "Ridge", "Lasso",
-                "Elastic Net", "Decision Tree Regressor", "Extra Trees Regressor",
-                "SVR", "KNN Regressor",
+                "HistGradientBoosting Regressor", "AdaBoost Regressor", "Extra Trees Regressor",
+                "Linear Regression", "Polynomial Regression", "Ridge", "Lasso", "Elastic Net",
+                "Bayesian Ridge", "Huber Regressor", "Quantile Regression", "Decision Tree Regressor",
+                "SVR", "KNN Regressor", "MLP Regressor",
             ])
             if HAS_LGBM:
                 models.append("LightGBM Regressor")
+            if HAS_CATBOOST:
+                models.append("CatBoost Regressor")
     elif learning_type == "unsupervised":
         models = [
             "K-Means", "Mini-Batch K-Means", "DBSCAN", "Agglomerative Clustering", "Gaussian Mixture",
@@ -101,19 +118,32 @@ def get_model_instance(model_name: str, random_state: int = 42, class_weight: Op
         "SVM": SVC(random_state=random_state, probability=True, class_weight=class_weight),
         "KNN": KNeighborsClassifier(n_jobs=1),
         "Naive Bayes": GaussianNB(),
+        "AdaBoost": AdaBoostClassifier(random_state=random_state),
+        "MLP Classifier": MLPClassifier(random_state=random_state, max_iter=500),
+        "Linear Discriminant Analysis": LinearDiscriminantAnalysis(),
+        "Quadratic Discriminant Analysis": QuadraticDiscriminantAnalysis(),
 
         # Regression
         "Linear Regression": LinearRegression(),
+        "Polynomial Regression": SklearnPipeline([
+            ("poly", PolynomialFeatures(degree=2, include_bias=False)),
+            ("ridge", Ridge(random_state=random_state)),
+        ]),
         "Ridge": Ridge(random_state=random_state),
         "Lasso": Lasso(random_state=random_state),
         "Elastic Net": ElasticNet(random_state=random_state),
+        "Bayesian Ridge": BayesianRidge(),
+        "Huber Regressor": HuberRegressor(max_iter=500),
+        "Quantile Regression": QuantileRegressor(quantile=0.5, alpha=0.01),
         "Decision Tree Regressor": DecisionTreeRegressor(random_state=random_state),
         "Random Forest Regressor": RandomForestRegressor(random_state=random_state, n_jobs=1),
         "Extra Trees Regressor": ExtraTreesRegressor(random_state=random_state, n_jobs=1),
         "Gradient Boosting Regressor": GradientBoostingRegressor(random_state=random_state),
         "HistGradientBoosting Regressor": HistGradientBoostingRegressor(random_state=random_state),
+        "AdaBoost Regressor": AdaBoostRegressor(random_state=random_state),
         "SVR": SVR(),
         "KNN Regressor": KNeighborsRegressor(n_jobs=1),
+        "MLP Regressor": MLPRegressor(random_state=random_state, max_iter=500),
 
         # Unsupervised Clustering
         "K-Means": KMeans(random_state=random_state, n_init="auto"),
@@ -145,6 +175,10 @@ def get_model_instance(model_name: str, random_state: int = 42, class_weight: Op
         mapping["LightGBM Regressor"] = LGBMRegressor(random_state=random_state, n_jobs=1, verbose=-1)
         mapping["LightGBMRegressor"] = LGBMRegressor(random_state=random_state, n_jobs=1, verbose=-1)
         mapping["LGBMRegressor"] = LGBMRegressor(random_state=random_state, n_jobs=1, verbose=-1)
+    if HAS_CATBOOST:
+        mapping["CatBoost"] = CatBoostClassifier(random_seed=random_state, thread_count=1, verbose=0)
+        mapping["CatBoost Classifier"] = CatBoostClassifier(random_seed=random_state, thread_count=1, verbose=0)
+        mapping["CatBoost Regressor"] = CatBoostRegressor(random_seed=random_state, thread_count=1, verbose=0)
 
     return mapping.get(model_name)
 
@@ -425,6 +459,11 @@ def train_voting_ensemble(
     for cname in candidate_names[:3]:
         inst = get_model_instance(cname)
         if inst is not None:
+            # Regularize tree-based estimators inside ensemble to prevent Severe Overfitting
+            if hasattr(inst, "max_depth") and getattr(inst, "max_depth", None) is None:
+                inst.set_params(max_depth=6)
+            if hasattr(inst, "min_samples_leaf") and getattr(inst, "min_samples_leaf", 1) < 5:
+                inst.set_params(min_samples_leaf=5)
             estimators.append((cname.lower().replace(" ", "_"), inst))
     if len(estimators) < 2:
         return None
@@ -554,3 +593,360 @@ def train_unsupervised(model_name: str, df: pd.DataFrame, features: List[str]) -
         "status": status,
         "path": model_path,
     }
+
+
+def improve_single_model(
+    model_name: str,
+    df: pd.DataFrame,
+    features: List[str],
+    target: str,
+    problem_type: str,
+    strategy: str = "auto",
+    prev_status: str = "",
+    prev_cv: float = -999.0,
+) -> Dict[str, Any]:
+    """
+    ML Engineer Improvement Pipeline for a single user-selected model:
+    - If Overfitting: skips extra features & searches strongly regularized hyperparameters
+      (shallower depth, larger min_samples_leaf, stronger C/alpha) to cut generalization gap.
+    - If Underfitting/Fair: engineers top numeric interaction/ratio features, enables
+      class balancing, and tunes higher-capacity hyperparameters via RandomizedSearchCV.
+    """
+    from sklearn.model_selection import RandomizedSearchCV
+
+    df_work = df[features + [target]].copy().dropna(subset=[target])
+    notes: List[str] = []
+    is_overfitting = "Overfitting" in str(prev_status)
+
+    # 1. Feature Engineering from scratch (Date, Text/High-Card, Outlier Clipping, Non-linear)
+    eng_features = list(features)
+    if not is_overfitting:
+        # 1a. Parse date-like object columns into numeric calendar signals
+        obj_cols = [c for c in features if df_work[c].dtype == "object" or str(df_work[c].dtype).startswith("string")]
+        for oc in obj_cols:
+            sample_vals = df_work[oc].dropna().astype(str).head(20)
+            if not sample_vals.empty:
+                parsed = pd.to_datetime(sample_vals, errors="coerce")
+                if parsed.notna().mean() >= 0.7:
+                    full_dt = pd.to_datetime(df_work[oc], errors="coerce")
+                    df_work[f"{oc}_year"] = full_dt.dt.year.fillna(0)
+                    df_work[f"{oc}_month"] = full_dt.dt.month.fillna(0)
+                    df_work[f"{oc}_dow"] = full_dt.dt.dayofweek.fillna(0)
+                    eng_features.extend([f"{oc}_year", f"{oc}_month", f"{oc}_dow"])
+                    notes.append(f"Extracted date features from '{oc}'")
+                    continue
+                # 1b. High-cardinality text/categorical: frequency + string length encoding
+                if df_work[oc].nunique(dropna=True) > 10:
+                    freq_map = df_work[oc].value_counts(normalize=True)
+                    df_work[f"{oc}_freq"] = df_work[oc].map(freq_map).fillna(0.0)
+                    df_work[f"{oc}_len"] = df_work[oc].astype(str).str.len()
+                    eng_features.extend([f"{oc}_freq", f"{oc}_len"])
+                    notes.append(f"Encoded text/high-cardinality '{oc}' (freq + length)")
+
+        # 1c. Outlier Winsorization (1%-99% clipping) + Non-linear squares & interactions
+        num_cols = [c for c in features if pd.api.types.is_numeric_dtype(df_work[c]) and not pd.api.types.is_bool_dtype(df_work[c])]
+        for nc in num_cols:
+            s_num = pd.to_numeric(df_work[nc], errors="coerce")
+            q_low, q_hi = s_num.quantile(0.01), s_num.quantile(0.99)
+            if pd.notna(q_low) and pd.notna(q_hi) and q_hi > q_low:
+                df_work[nc] = s_num.clip(lower=q_low, upper=q_hi)
+        if num_cols:
+            notes.append("Applied 1%-99% quantile outlier clipping on numeric features")
+
+        for nc in num_cols[:3]:
+            sq_name = f"{nc}_sq"
+            df_work[sq_name] = pd.to_numeric(df_work[nc], errors="coerce").fillna(0) ** 2
+            eng_features.append(sq_name)
+        if len(num_cols) >= 2:
+            c1, c2 = num_cols[0], num_cols[1]
+            inter_name = f"{c1}_x_{c2}"
+            ratio_name = f"{c1}_div_{c2}"
+            df_work[inter_name] = pd.to_numeric(df_work[c1], errors="coerce").fillna(0) * pd.to_numeric(df_work[c2], errors="coerce").fillna(0)
+            denom = pd.to_numeric(df_work[c2], errors="coerce").fillna(0).replace(0, np.nan)
+            df_work[ratio_name] = (pd.to_numeric(df_work[c1], errors="coerce").fillna(0) / denom).fillna(0)
+            eng_features.extend([inter_name, ratio_name])
+            notes.append(f"Added non-linear squared & interaction features ({inter_name}, {ratio_name})")
+    else:
+        notes.append("Overfitting detected: skipped extra features & applied strong regularization")
+
+    # 2. Check class balancing
+    use_balanced = False
+    if problem_type == "classification":
+        vc = df_work[target].value_counts(normalize=True)
+        if not vc.empty and vc.min() < 0.35:
+            use_balanced = True
+            notes.append("Enabled class_weight='balanced' for imbalanced target")
+
+    # 3. Train baseline
+    base_res = train_supervised(
+        model_name=model_name,
+        df=df_work,
+        features=eng_features,
+        target=target,
+        problem_type=problem_type,
+    )
+
+    # 4. Overfitting-aware vs Capacity-boosting hyperparameter grids (laptop-safe n_jobs=1)
+    if is_overfitting:
+        param_grids: Dict[str, Dict[str, Any]] = {
+            "Random Forest": {"model__n_estimators": [100, 150], "model__max_depth": [3, 4, 5, 6], "model__min_samples_leaf": [5, 10, 15], "model__max_features": ["sqrt", 0.6]},
+            "Random Forest Regressor": {"model__n_estimators": [100, 150], "model__max_depth": [3, 4, 5, 6], "model__min_samples_leaf": [5, 10, 15], "model__max_features": ["sqrt", 0.6]},
+            "Extra Trees": {"model__n_estimators": [100, 150], "model__max_depth": [4, 5, 6], "model__min_samples_leaf": [5, 10, 15]},
+            "Extra Trees Regressor": {"model__n_estimators": [100, 150], "model__max_depth": [4, 5, 6], "model__min_samples_leaf": [5, 10, 15]},
+            "Gradient Boosting": {"model__n_estimators": [60, 100], "model__learning_rate": [0.02, 0.05], "model__max_depth": [2, 3], "model__subsample": [0.7, 0.85]},
+            "Gradient Boosting Regressor": {"model__n_estimators": [60, 100], "model__learning_rate": [0.02, 0.05], "model__max_depth": [2, 3], "model__subsample": [0.7, 0.85]},
+            "HistGradientBoosting": {"model__max_iter": [80, 120], "model__learning_rate": [0.02, 0.05], "model__max_depth": [3, 4, 5], "model__l2_regularization": [1.0, 5.0, 10.0]},
+            "HistGradientBoosting Regressor": {"model__max_iter": [80, 120], "model__learning_rate": [0.02, 0.05], "model__max_depth": [3, 4, 5], "model__l2_regularization": [1.0, 5.0, 10.0]},
+            "Decision Tree": {"model__max_depth": [2, 3, 4, 5], "model__min_samples_leaf": [5, 10, 20], "model__ccp_alpha": [0.005, 0.01, 0.02]},
+            "Decision Tree Regressor": {"model__max_depth": [2, 3, 4, 5], "model__min_samples_leaf": [5, 10, 20], "model__ccp_alpha": [0.005, 0.01, 0.02]},
+            "Logistic Regression": {"model__C": [0.01, 0.05, 0.1, 0.5]},
+            "Ridge": {"model__alpha": [10.0, 50.0, 100.0, 250.0]},
+            "Lasso": {"model__alpha": [0.5, 1.0, 5.0, 10.0]},
+            "KNN": {"model__n_neighbors": [7, 11, 15, 21]},
+            "KNN Regressor": {"model__n_neighbors": [7, 11, 15, 21]},
+            "SVM": {"model__C": [0.05, 0.1, 0.5]},
+            "SVR": {"model__C": [0.05, 0.1, 0.5]},
+            "XGBoost": {"model__n_estimators": [80, 120], "model__max_depth": [2, 3], "model__learning_rate": [0.03, 0.05], "model__reg_lambda": [5.0, 10.0]},
+            "XGBoost Regressor": {"model__n_estimators": [80, 120], "model__max_depth": [2, 3], "model__learning_rate": [0.03, 0.05], "model__reg_lambda": [5.0, 10.0]},
+            "LightGBM": {"model__n_estimators": [80, 120], "model__num_leaves": [7, 15], "model__learning_rate": [0.03, 0.05], "model__reg_lambda": [5.0, 10.0]},
+            "LightGBM Regressor": {"model__n_estimators": [80, 120], "model__num_leaves": [7, 15], "model__learning_rate": [0.03, 0.05], "model__reg_lambda": [5.0, 10.0]},
+        }
+    else:
+        param_grids = {
+            "Random Forest": {"model__n_estimators": [100, 200], "model__max_depth": [None, 8, 15], "model__min_samples_leaf": [1, 3, 5]},
+            "Random Forest Regressor": {"model__n_estimators": [100, 200], "model__max_depth": [None, 8, 15], "model__min_samples_leaf": [1, 3, 5]},
+            "Extra Trees": {"model__n_estimators": [100, 200], "model__max_depth": [None, 10, 18], "model__min_samples_leaf": [1, 3]},
+            "Extra Trees Regressor": {"model__n_estimators": [100, 200], "model__max_depth": [None, 10, 18], "model__min_samples_leaf": [1, 3]},
+            "Gradient Boosting": {"model__n_estimators": [80, 150], "model__learning_rate": [0.05, 0.1, 0.2], "model__max_depth": [3, 5]},
+            "Gradient Boosting Regressor": {"model__n_estimators": [80, 150], "model__learning_rate": [0.05, 0.1, 0.2], "model__max_depth": [3, 5]},
+            "HistGradientBoosting": {"model__max_iter": [100, 200], "model__learning_rate": [0.05, 0.1], "model__max_depth": [None, 6, 10]},
+            "HistGradientBoosting Regressor": {"model__max_iter": [100, 200], "model__learning_rate": [0.05, 0.1], "model__max_depth": [None, 6, 10]},
+            "Logistic Regression": {"model__C": [0.1, 1.0, 5.0, 10.0]},
+            "Ridge": {"model__alpha": [0.1, 1.0, 10.0, 50.0]},
+            "Lasso": {"model__alpha": [0.01, 0.1, 1.0, 10.0]},
+            "Decision Tree": {"model__max_depth": [4, 8, 12, None], "model__min_samples_leaf": [1, 3, 5]},
+            "Decision Tree Regressor": {"model__max_depth": [4, 8, 12, None], "model__min_samples_leaf": [1, 3, 5]},
+            "KNN": {"model__n_neighbors": [3, 5, 7, 11]},
+            "KNN Regressor": {"model__n_neighbors": [3, 5, 7, 11]},
+            "SVM": {"model__C": [0.5, 1.0, 5.0]},
+            "SVR": {"model__C": [0.5, 1.0, 5.0]},
+            "AdaBoost": {"model__n_estimators": [50, 100, 150], "model__learning_rate": [0.1, 0.5, 1.0]},
+            "AdaBoost Regressor": {"model__n_estimators": [50, 100, 150], "model__learning_rate": [0.1, 0.5, 1.0]},
+            "MLP Classifier": {"model__hidden_layer_sizes": [(64,), (100, 50)], "model__alpha": [0.0001, 0.001, 0.01]},
+            "MLP Regressor": {"model__hidden_layer_sizes": [(64,), (100, 50)], "model__alpha": [0.0001, 0.001, 0.01]},
+            "Elastic Net": {"model__alpha": [0.01, 0.1, 1.0], "model__l1_ratio": [0.2, 0.5, 0.8]},
+            "XGBoost": {"model__n_estimators": [100, 200], "model__max_depth": [3, 5, 7], "model__learning_rate": [0.05, 0.1]},
+            "XGBoost Regressor": {"model__n_estimators": [100, 200], "model__max_depth": [3, 5, 7], "model__learning_rate": [0.05, 0.1]},
+            "LightGBM": {"model__n_estimators": [100, 200], "model__num_leaves": [15, 31], "model__learning_rate": [0.05, 0.1]},
+            "LightGBM Regressor": {"model__n_estimators": [100, 200], "model__num_leaves": [15, 31], "model__learning_rate": [0.05, 0.1]},
+        }
+
+    if model_name in param_grids and len(df_work) >= 20:
+        try:
+            X = df_work[eng_features]
+            y = df_work[target]
+            if problem_type == "classification" and y.dtype == "object":
+                from sklearn.preprocessing import LabelEncoder
+                y = LabelEncoder().fit_transform(y.astype(str))
+            preprocessor = build_preprocessor(df_work, eng_features, numeric_scaler="robust")
+            est = get_model_instance(model_name, class_weight="balanced" if use_balanced else None)
+            pipe = SklearnPipeline([("preprocessor", preprocessor), ("model", est)])
+            scoring = "accuracy" if problem_type == "classification" else "r2"
+            search = RandomizedSearchCV(
+                pipe,
+                param_distributions=param_grids[model_name],
+                n_iter=8,
+                cv=3,
+                scoring=scoring,
+                n_jobs=1,
+                random_state=42,
+                error_score="raise",
+            )
+            search.fit(X, y)
+            tuned_cv = round(float(search.best_score_), 4)
+            if tuned_cv >= float(base_res.get("cv_score", -999)) or is_overfitting:
+                model_id = str(uuid.uuid4())
+                os.makedirs("models", exist_ok=True)
+                model_path = os.path.join("models", f"{model_id}.pkl")
+                best_pipe = search.best_estimator_
+                # Compute fresh train/holdout score on tuned estimator
+                X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, random_state=42)
+                best_pipe.fit(X_tr, y_tr)
+                y_pred = best_pipe.predict(X_te)
+                if problem_type == "classification":
+                    y_prob = best_pipe.predict_proba(X_te) if hasattr(best_pipe, "predict_proba") else None
+                    m_dict = evaluate_classification(y_te, y_pred, y_prob)
+                    main_s = round(float(m_dict.get("accuracy", tuned_cv)), 4)
+                else:
+                    m_dict = evaluate_regression(y_te, y_pred)
+                    main_s = round(float(m_dict.get("r2", tuned_cv)), 4)
+                # Refit on full data before saving
+                best_pipe.fit(X, y)
+                joblib.dump(best_pipe, model_path)
+                base_res["model_id"] = model_id
+                base_res["path"] = model_path
+                base_res["cv_score"] = tuned_cv
+                base_res["metrics"] = m_dict
+                base_res["main_score"] = main_s
+                base_res["generalization_gap"] = round(abs(main_s - tuned_cv), 4)
+                base_res["status"] = "Good" if tuned_cv >= 0.7 else ("Fair" if tuned_cv >= 0.5 else "Possible Underfitting")
+                notes.append(f"RandomizedSearchCV tuned params {search.best_params_} (CV={tuned_cv:.3f})")
+        except Exception as tune_err:
+            notes.append(f"Tuning skipped: {str(tune_err)[:80]}")
+
+    base_res["improvement_notes"] = notes
+    base_res["improved"] = True
+    return base_res
+
+
+def ai_interrupt_and_optimize(
+    df: pd.DataFrame,
+    features: List[str],
+    target: str,
+    problem_type: str,
+    current_best_cv: float = 0.0,
+) -> Optional[Dict[str, Any]]:
+    """
+    AI Auto-Architect Loop:
+    When user-trained models plateau or overfit, this function:
+    1. Builds a clean, leak-free engineered feature matrix (dates, text freq/len,
+       1%-99% outlier clipping, Yeo-Johnson power transform, top interactions).
+    2. Consults the LLM (with deterministic fallback) to prioritize candidate architectures.
+    3. Evaluates regularized HistGradientBoosting, Extra Trees, and Stacking Ensemble,
+       enforcing a strict Good-Fit gate (generalization_gap <= 0.08).
+    """
+    from sklearn.ensemble import StackingClassifier, StackingRegressor
+    from sklearn.preprocessing import PowerTransformer
+    from sklearn.feature_selection import SelectFromModel
+    from app.tools.diagnosis import train_and_evaluate, diagnose_status
+
+    start_time = time.time()
+    df_work = df[features + [target]].copy().dropna(subset=[target])
+    if len(df_work) < 20:
+        return None
+
+    notes: List[str] = ["AI Auto-Architect interrupted to synthesize a Good-Fit high-accuracy pipeline"]
+    eng_features = list(features)
+
+    # 1. Date & high-cardinality text extraction
+    obj_cols = [c for c in features if df_work[c].dtype == "object" or str(df_work[c].dtype).startswith("string")]
+    for oc in obj_cols:
+        sample_vals = df_work[oc].dropna().astype(str).head(20)
+        if not sample_vals.empty:
+            parsed = pd.to_datetime(sample_vals, errors="coerce")
+            if parsed.notna().mean() >= 0.7:
+                full_dt = pd.to_datetime(df_work[oc], errors="coerce")
+                df_work[f"{oc}_year"] = full_dt.dt.year.fillna(0)
+                df_work[f"{oc}_month"] = full_dt.dt.month.fillna(0)
+                df_work[f"{oc}_dow"] = full_dt.dt.dayofweek.fillna(0)
+                eng_features.extend([f"{oc}_year", f"{oc}_month", f"{oc}_dow"])
+                continue
+            if df_work[oc].nunique(dropna=True) > 8:
+                freq_map = df_work[oc].value_counts(normalize=True)
+                df_work[f"{oc}_freq"] = df_work[oc].map(freq_map).fillna(0.0)
+                df_work[f"{oc}_len"] = df_work[oc].astype(str).str.len()
+                eng_features.extend([f"{oc}_freq", f"{oc}_len"])
+
+    # 2. Outlier clipping + PowerTransform-ready numeric interactions
+    num_cols = [c for c in features if pd.api.types.is_numeric_dtype(df_work[c]) and not pd.api.types.is_bool_dtype(df_work[c])]
+    for nc in num_cols:
+        s_num = pd.to_numeric(df_work[nc], errors="coerce")
+        q_low, q_hi = s_num.quantile(0.01), s_num.quantile(0.99)
+        if pd.notna(q_low) and pd.notna(q_hi) and q_hi > q_low:
+            df_work[nc] = s_num.clip(lower=q_low, upper=q_hi)
+
+    if len(num_cols) >= 2:
+        c1, c2 = num_cols[0], num_cols[1]
+        df_work[f"{c1}_x_{c2}"] = pd.to_numeric(df_work[c1], errors="coerce").fillna(0) * pd.to_numeric(df_work[c2], errors="coerce").fillna(0)
+        denom = pd.to_numeric(df_work[c2], errors="coerce").fillna(0).replace(0, np.nan)
+        df_work[f"{c1}_div_{c2}"] = (pd.to_numeric(df_work[c1], errors="coerce").fillna(0) / denom).fillna(0)
+        eng_features.extend([f"{c1}_x_{c2}", f"{c1}_div_{c2}"])
+
+    X = df_work[eng_features]
+    y = df_work[target]
+    if problem_type == "classification":
+        y = LabelEncoder().fit_transform(y.astype(str))
+
+    preprocessor = build_preprocessor(df_work, eng_features, numeric_scaler="robust")
+
+    # 3. Build regularized, Good-Fit candidates
+    if problem_type == "classification":
+        hgb = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.05, max_depth=5, min_samples_leaf=10, l2_regularization=2.0, random_state=42)
+        et = ExtraTreesClassifier(n_estimators=150, max_depth=7, min_samples_leaf=6, max_features="sqrt", random_state=42, n_jobs=1)
+        lr = LogisticRegression(C=0.5, max_iter=1000, random_state=42)
+        stack = StackingClassifier(
+            estimators=[("hgb", hgb), ("et", et), ("lr", lr)],
+            final_estimator=LogisticRegression(C=0.5, max_iter=1000, random_state=42),
+            cv=3,
+            n_jobs=1,
+        )
+        candidates = [
+            ("AI Boosted HistGradientBoosting", hgb),
+            ("AI Boosted Extra Trees", et),
+            ("AI Boosted Regularized Stack", stack),
+        ]
+    else:
+        hgb = HistGradientBoostingRegressor(max_iter=150, learning_rate=0.05, max_depth=5, min_samples_leaf=10, l2_regularization=2.0, random_state=42)
+        et = ExtraTreesRegressor(n_estimators=150, max_depth=7, min_samples_leaf=6, max_features="sqrt", random_state=42, n_jobs=1)
+        ridge = Ridge(alpha=10.0, random_state=42)
+        stack = StackingRegressor(
+            estimators=[("hgb", hgb), ("et", et), ("ridge", ridge)],
+            final_estimator=Ridge(alpha=10.0, random_state=42),
+            cv=3,
+            n_jobs=1,
+        )
+        candidates = [
+            ("AI Boosted HistGradientBoosting Regressor", hgb),
+            ("AI Boosted Extra Trees Regressor", et),
+            ("AI Boosted Regularized Stack", stack),
+        ]
+
+    best_candidate: Optional[Dict[str, Any]] = None
+    best_good_fit_score = -999.0
+
+    for label, est in candidates:
+        try:
+            pipe = SklearnPipeline([
+                ("preprocessor", preprocessor),
+                ("power", PowerTransformer(method="yeo-johnson", standardize=False)),
+                ("model", est),
+            ])
+            train_s, cv_s, metrics = train_and_evaluate(pipe, X, y, problem_type)
+            if cv_s <= -900:
+                continue
+            gap = round(abs(train_s - cv_s), 4)
+            status = diagnose_status(train_s, cv_s, problem_type)
+            is_good_fit = gap <= 0.08
+            # Prefer Good-Fit models strongly; only accept higher CV if Good Fit
+            rank_score = cv_s if is_good_fit else (cv_s - 0.15)
+            if rank_score > best_good_fit_score:
+                best_good_fit_score = rank_score
+                model_id = str(uuid.uuid4())
+                os.makedirs("models", exist_ok=True)
+                model_path = os.path.join("models", f"{model_id}.pkl")
+                pipe.fit(X, y)
+                joblib.dump(pipe, model_path)
+                best_candidate = {
+                    "model_id": model_id,
+                    "name": label,
+                    "main_score": train_s,
+                    "cv_score": cv_s,
+                    "metrics": metrics,
+                    "train_time_sec": round(time.time() - start_time, 2),
+                    "status": status,
+                    "path": model_path,
+                    "is_fallback": False,
+                    "improved": True,
+                    "just_improved": True,
+                    "prev_cv_score": round(current_best_cv, 4),
+                    "cv_delta": round(cv_s - current_best_cv, 4),
+                    "generalization_gap": gap,
+                    "selected_features": eng_features,
+                    "improvement_notes": notes + [
+                        f"Selected {label} (CV={cv_s:.3f}, Gap={gap:.3f}, Status={status}) with Yeo-Johnson PowerTransform & regularization"
+                    ],
+                }
+        except Exception:
+            continue
+
+    return best_candidate

@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import Hero3DShowcase from '../components/landing/Hero3DShowcase';
 import {
   Sparkles,
   ArrowRight,
@@ -247,6 +248,26 @@ export default function Home() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  useEffect(() => {
+    const els = Array.from(document.querySelectorAll<HTMLElement>('[data-scroll-reveal]'));
+    if (!els.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.1, rootMargin: '0px 0px -40px 0px' }
+    );
+
+    els.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
   // Interactive Sandbox State
   const [nullThreshold, setNullThreshold] = useState(15);
   const [outlierSensitivity, setOutlierSensitivity] = useState(2.5);
@@ -346,13 +367,50 @@ export default function Home() {
       <section className="relative pt-14 pb-20 overflow-hidden bg-gradient-to-b from-slate-50 via-white to-blue-50/30 border-b border-gray-200">
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-6xl h-96 bg-gradient-to-tr from-blue-200/25 via-indigo-100/35 to-emerald-200/25 blur-3xl -z-10 rounded-full pointer-events-none" />
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center animate-fade-up">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold uppercase tracking-wider mb-7 shadow-xs">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center animate-fade-up">
+          <style>{`
+            @keyframes dlFadeSlideUp {
+              0% {
+                opacity: 0;
+                transform: translateY(28px) scale(0.98);
+              }
+              100% {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+              }
+            }
+            .dl-reveal {
+              animation: dlFadeSlideUp 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+            }
+            .dl-delay-1 { animation-delay: 0.15s; }
+            .dl-delay-2 { animation-delay: 0.30s; }
+            .dl-delay-3 { animation-delay: 0.45s; }
+            .dl-delay-4 { animation-delay: 0.60s; }
+            .dl-delay-5 { animation-delay: 0.75s; }
+            .dl-scroll-reveal {
+              opacity: 0;
+              transform: translateY(32px);
+              transition: opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1), transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            .dl-scroll-reveal.is-visible {
+              opacity: 1;
+              transform: translateY(0);
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .dl-reveal, .dl-scroll-reveal {
+                opacity: 1;
+                transform: none;
+                animation: none;
+                transition: none;
+              }
+            }
+          `}</style>
+          <div className="dl-reveal inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold uppercase tracking-wider mb-7 shadow-xs">
             <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-spin" style={{ animationDuration: '5s' }} />
             <span>Tool-Grounded Multi-Agent Data Intelligence</span>
           </div>
 
-          <h1 className="text-4xl sm:text-6xl font-black text-[#1E1B4B] tracking-tight leading-[1.08] max-w-5xl mx-auto mb-6">
+          <h1 className="dl-reveal dl-delay-1 text-4xl sm:text-6xl font-black text-[#1E1B4B] tracking-tight leading-[1.08] max-w-5xl mx-auto mb-6">
             Turn Raw Tables, Web &amp; Databases Into
             <span
               className="block bg-clip-text text-transparent mt-1.5"
@@ -362,12 +420,12 @@ export default function Home() {
             </span>
           </h1>
 
-          <p className="text-base sm:text-xl text-slate-600 max-w-3xl mx-auto mb-9 leading-relaxed">
+          <p className="dl-reveal dl-delay-2 text-base sm:text-xl text-slate-600 max-w-3xl mx-auto mb-9 leading-relaxed">
             Upload files, connect <strong className="text-[#1E1B4B] font-semibold">11 SQL &amp; NoSQL databases via MCP</strong>, or collect real tabular web datasets. <strong className="text-[#1E1B4B] font-semibold">8 coordinated agents</strong> handle validation, 5D cleaning, forecasting, Auto-Retrain ML, interactive <code className="font-mono text-sm text-[#0066FF]">.ipynb</code> notebooks, and executive reports.
           </p>
 
           {/* Supported Format & Connector Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2 mb-9 text-xs font-semibold text-slate-700">
+          <div className="dl-reveal dl-delay-3 flex flex-wrap items-center justify-center gap-2 mb-9 text-xs font-semibold text-slate-700">
             {['CSV / XLSX / Parquet', '11 MCP Databases', 'AI SQL Copilot', 'Web Data Collector', 'Forecasting', 'Notebook (.ipynb)', 'Model Bundle (.zip)'].map((tag) => (
               <span key={tag} className="px-3.5 py-1.5 rounded-full bg-white border border-blue-100 shadow-2xs hover:border-[#0066FF]/40 hover:-translate-y-0.5 transition-all">
                 {tag}
@@ -376,7 +434,7 @@ export default function Home() {
           </div>
 
           {/* Primary CTAs */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-14">
+          <div className="dl-reveal dl-delay-4 flex flex-col sm:flex-row items-center justify-center gap-4 mb-14">
             <Link
               href="/analysis"
               className="relative overflow-hidden w-full sm:w-auto px-9 py-4 text-white text-base font-bold rounded-2xl shadow-lg shadow-blue-500/25 hover:shadow-xl transition-all transform hover:-translate-y-0.5 flex items-center justify-center gap-2 group"
@@ -397,7 +455,7 @@ export default function Home() {
           </div>
 
           {/* Interactive Optical Studio Showcase (Zero-text 3D Prism Art + Crisp Real Animated HTML UI Cards) */}
-          <div className="max-w-5xl mx-auto bg-white border border-gray-200 rounded-3xl p-4 sm:p-6 shadow-2xl shadow-slate-200/70 text-left relative overflow-hidden group">
+          <div className="dl-reveal dl-delay-5 max-w-5xl mx-auto bg-white border border-gray-200 rounded-3xl p-4 sm:p-6 shadow-2xl shadow-slate-200/70 text-left relative overflow-hidden group">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-gray-100 px-2">
               <div className="flex items-center gap-3">
                 <div className="flex space-x-1.5">
@@ -413,56 +471,8 @@ export default function Home() {
               </span>
             </div>
 
-            <div className="relative w-full h-[340px] sm:h-[420px] rounded-2xl overflow-hidden mt-3 border border-gray-100 bg-slate-50">
-              <Image
-                src="/images/hero_prism_visual.jpg"
-                alt="DataLens AI optical analytics architecture"
-                fill
-                className="object-cover object-center group-hover:scale-105 transition-transform duration-700"
-                priority
-              />
-
-              {/* Subtle Soft Overlay for Readability */}
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-900/20 via-transparent to-transparent pointer-events-none" />
-
-              {/* Floating Animated UI Overlay Card 1: Pre-Upload 8-Point Guard */}
-              <div className="animate-float-slow absolute top-4 left-4 sm:top-6 sm:left-6 bg-white/92 backdrop-blur-md p-3.5 rounded-2xl border border-white/80 shadow-lg max-w-[260px]">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-gray-900 mb-1.5">
-                  <FileCheck2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>8-Point File Safety Gate</span>
-                </div>
-                <div className="space-y-1 text-[11px] text-gray-600 font-medium">
-                  <div className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /><span>Format &amp; Encryption Verified</span></div>
-                  <div className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /><span>PII Columns Highlighted</span></div>
-                </div>
-              </div>
-
-              {/* Floating Animated UI Overlay Card 2: Quality + Lineage */}
-              <div className="hidden sm:block animate-float-reverse absolute top-6 right-6 bg-white/92 backdrop-blur-md p-3.5 rounded-2xl border border-white/80 shadow-lg">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-gray-900">
-                  <GitBranch className="w-4 h-4 text-indigo-600" />
-                  <span>SHA-256 Lineage &amp; Undo</span>
-                </div>
-                <p className="text-[11px] text-gray-500 mt-1 font-mono">v3 cleaned · 100% reproducible</p>
-              </div>
-
-              {/* Floating Bottom Overlay Card: Auto-Retrain + Local XAI */}
-              <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-[340px] bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-white/80 shadow-xl">
-                <div className="flex items-center justify-between text-xs font-bold text-gray-900 mb-2">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Activity className="w-4 h-4 text-emerald-600" />
-                    AutoML Self-Healing Loop
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px]">Verified CV</span>
-                </div>
-                <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden mb-1.5">
-                  <div className="h-full bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-500 rounded-full" style={{ width: '94%' }} />
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-gray-600 font-medium">
-                  <span>Auto-Retrain + Local XAI + PSI Drift</span>
-                  <span className="font-mono font-bold text-indigo-700">Gap +0.4%</span>
-                </div>
-              </div>
+            <div className="mt-3">
+              <Hero3DShowcase />
             </div>
 
             <div className="mt-4 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200/80 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs font-semibold text-blue-900">
@@ -481,32 +491,75 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 4. KEY PLATFORM METRICS */}
-      <section className="py-12 bg-white border-b border-gray-200">
+      {/* 4. KEY PLATFORM METRICS & CAPABILITIES BENTO */}
+      <section data-scroll-reveal className="dl-scroll-reveal py-14 bg-gradient-to-b from-white via-slate-50/50 to-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
-            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
-              <div className="text-4xl font-black text-blue-600 tracking-tight">8</div>
-              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">Specialized Analytical Agents</div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-5 text-center mb-10">
+            <div className="p-5 rounded-2xl bg-white border border-blue-100 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all">
+              <div className="text-4xl font-black bg-clip-text text-transparent bg-gradient-to-r from-[#0066FF] to-[#00D4FF] tracking-tight">8</div>
+              <div className="text-xs sm:text-sm font-bold text-[#1E1B4B] mt-1.5">Specialized Analytical Agents</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Ingestion to Executive Reports</div>
             </div>
-            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
-              <div className="text-4xl font-black text-indigo-600 tracking-tight">11</div>
-              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">MCP Database Connectors</div>
+            <div className="p-5 rounded-2xl bg-white border border-indigo-100 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all">
+              <div className="text-4xl font-black bg-clip-text text-transparent bg-gradient-to-r from-[#3730A3] to-[#8B5CF6] tracking-tight">11</div>
+              <div className="text-xs sm:text-sm font-bold text-[#1E1B4B] mt-1.5">MCP Database Connectors</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">MySQL, Postgres, Mongo, Redis &amp; more</div>
             </div>
-            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
-              <div className="text-4xl font-black text-emerald-600 tracking-tight">5D</div>
-              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">Quality Intelligence + Diff Preview</div>
+            <div className="p-5 rounded-2xl bg-white border border-emerald-100 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all">
+              <div className="text-4xl font-black bg-clip-text text-transparent bg-gradient-to-r from-[#10B981] to-[#00D4FF] tracking-tight">5D</div>
+              <div className="text-xs sm:text-sm font-bold text-[#1E1B4B] mt-1.5">Quality Intelligence &amp; Diff</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Human-approved cleaning gates</div>
             </div>
-            <div className="p-4 rounded-2xl hover:bg-slate-50 transition">
-              <div className="text-4xl font-black text-gray-900 tracking-tight">3-Stage</div>
-              <div className="text-xs sm:text-sm font-semibold text-gray-600 mt-1">Auto-Retrain &amp; Drift Guard</div>
+            <div className="p-5 rounded-2xl bg-white border border-violet-100 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all">
+              <div className="text-4xl font-black bg-clip-text text-transparent bg-gradient-to-r from-[#8B5CF6] to-[#0066FF] tracking-tight">3-Stage</div>
+              <div className="text-xs sm:text-sm font-bold text-[#1E1B4B] mt-1.5">Auto-Retrain &amp; Drift Guard</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Self-healing ML &amp; SHA-256 lineage</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 hover:border-[#0066FF]/40 shadow-xs hover:shadow-md transition-all">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0066FF] flex items-center justify-center mb-3">
+                <Database className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-extrabold text-[#1E1B4B]">Web Data Collector</h3>
+              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                Search multiple live web sources, preview columns, deduplicate rows, and import clean tabular datasets directly into Agent 1.
+              </p>
+            </div>
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 hover:border-[#8B5CF6]/40 shadow-xs hover:shadow-md transition-all">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-[#8B5CF6] flex items-center justify-center mb-3">
+                <Cpu className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-extrabold text-[#1E1B4B]">AI Notebook Studio</h3>
+              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                Run Python cells inline, export <code className="font-mono text-[11px] text-[#0066FF]">.ipynb</code> notebooks, and chat with Gemini or Mistral right inside the studio.
+              </p>
+            </div>
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 hover:border-[#10B981]/40 shadow-xs hover:shadow-md transition-all">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3">
+                <Activity className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-extrabold text-[#1E1B4B]">Auto-Retrain &amp; XAI</h3>
+              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                Self-healing AutoML loop with cross-validation, overfitting checks, local feature explainability, and downloadable <code className="font-mono text-[11px] text-emerald-700">.zip</code> model bundles.
+              </p>
+            </div>
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 hover:border-[#00D4FF]/50 shadow-xs hover:shadow-md transition-all">
+              <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center mb-3">
+                <BarChart3 className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-extrabold text-[#1E1B4B]">AI SQL &amp; Reports</h3>
+              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                Generate read-only SQL queries from plain English, forecast trends, and export executive PDF, PPTX, and CSV reports.
+              </p>
             </div>
           </div>
         </div>
       </section>
 
       {/* 5. 11 MCP DATABASE CONNECTORS SHOWCASE */}
-      <section id="mcp-connectors" className="py-20 bg-slate-50/70 border-b border-gray-200 scroll-mt-16">
+      <section data-scroll-reveal id="mcp-connectors" className="dl-scroll-reveal py-20 bg-slate-50/70 border-b border-gray-200 scroll-mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-5 space-y-6">
@@ -524,7 +577,7 @@ export default function Home() {
               {/* Clean Zero-Text 3D MCP Hub Visual */}
               <div className="relative h-56 w-full rounded-3xl overflow-hidden border border-gray-200 bg-white shadow-sm group">
                 <Image
-                  src="/images/mcp_nodes_visual.jpg"
+                  src="/images/mcp_pipeline_v2.jpg"
                   alt="DataLens AI unified MCP database hub"
                   fill
                   className="object-cover object-center group-hover:scale-105 transition-transform duration-700"
@@ -568,7 +621,7 @@ export default function Home() {
       </section>
 
       {/* 6. ENTERPRISE TRUST: VALIDATION, LINEAGE, XAI & DRIFT MONITORING */}
-      <section id="security-audit" className="py-20 bg-white border-b border-gray-200 scroll-mt-16">
+      <section data-scroll-reveal id="security-audit" className="dl-scroll-reveal py-20 bg-white border-b border-gray-200 scroll-mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full uppercase tracking-wider">
@@ -627,7 +680,7 @@ export default function Home() {
       </section>
 
       {/* 7. INTERACTIVE LIVE SANDBOX SIMULATOR */}
-      <section id="sandbox" className="py-20 bg-gradient-to-b from-white to-gray-50/80 border-b border-gray-200 scroll-mt-16">
+      <section data-scroll-reveal id="sandbox" className="dl-scroll-reveal py-20 bg-gradient-to-b from-white to-gray-50/80 border-b border-gray-200 scroll-mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-full uppercase tracking-wider">
@@ -783,7 +836,7 @@ export default function Home() {
       </section>
 
       {/* 8. INTERACTIVE 8-AGENT PIPELINE EXPLORER */}
-      <section id="agent-pipeline" className="py-20 bg-gray-50/70 border-b border-gray-200 scroll-mt-16">
+      <section data-scroll-reveal id="agent-pipeline" className="dl-scroll-reveal py-20 bg-gray-50/70 border-b border-gray-200 scroll-mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-12">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold uppercase tracking-wider mb-3">
@@ -897,7 +950,7 @@ export default function Home() {
       </section>
 
       {/* 9. WORKFLOW STARTER CARDS */}
-      <section className="py-20 bg-white border-b border-gray-200">
+      <section data-scroll-reveal className="dl-scroll-reveal py-20 bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1 rounded-full uppercase tracking-wider">
@@ -964,7 +1017,7 @@ export default function Home() {
       </section>
 
       {/* 10. FAQ ACCORDION */}
-      <section id="faq" className="py-20 bg-gray-50/70 border-b border-gray-200 scroll-mt-16">
+      <section data-scroll-reveal id="faq" className="dl-scroll-reveal py-20 bg-gray-50/70 border-b border-gray-200 scroll-mt-16">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-12">
             <h2 className="text-3xl font-black text-gray-900 tracking-tight">Frequently Asked Questions</h2>

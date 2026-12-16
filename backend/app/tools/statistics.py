@@ -64,37 +64,39 @@ def calculate_correlations(df: pd.DataFrame, numeric_cols: List[str]) -> Dict[st
         return {"matrix": [], "strongest_positive": [], "strongest_negative": []}
 
     work = df[numeric_cols].sample(n=25000, random_state=42) if len(df) > 25000 else df[numeric_cols]
-    df_num = work.dropna()
-    if len(df_num) < 3:
+    # Coerce to numeric and drop columns that are completely empty/all-NaN
+    df_num = work.apply(pd.to_numeric, errors='coerce').dropna(axis=1, how='all')
+    valid_cols = list(df_num.columns)
+    if len(valid_cols) < 2 or len(df_num) < 3:
         return {"matrix": [], "strongest_positive": [], "strongest_negative": []}
         
     # Decide Pearson vs Spearman based on skewness
     # A simple heuristic: if max absolute skewness > 1, use spearman
     skewness = df_num.skew().abs().max()
-    method = 'spearman' if skewness > 1 else 'pearson'
+    method = 'spearman' if pd.notna(skewness) and skewness > 1 else 'pearson'
     
-    corr_matrix = df_num.corr(method=method)
+    corr_matrix = df_num.corr(method=method, min_periods=3)
     
     # Format for heatmap (Plotly needs x, y, z arrays)
     z_values = corr_matrix.replace({np.nan: None}).values.tolist()
     
-    # Extract strongest relationships
+    # Extract strongest relationships (all positive > 0 and negative < 0, not just > 0.5)
     pairs = []
-    for i in range(len(numeric_cols)):
-        for j in range(i+1, len(numeric_cols)):
+    for i in range(len(valid_cols)):
+        for j in range(i+1, len(valid_cols)):
             val = corr_matrix.iloc[i, j]
             if not pd.isna(val):
-                pairs.append((numeric_cols[i], numeric_cols[j], float(val)))
+                pairs.append((valid_cols[i], valid_cols[j], float(val)))
                 
     pairs.sort(key=lambda x: x[2], reverse=True)
     
-    strongest_pos = [{"feature_a": p[0], "feature_b": p[1], "correlation": round(p[2], 3)} for p in pairs if p[2] > 0.5]
-    strongest_neg = [{"feature_a": p[0], "feature_b": p[1], "correlation": round(p[2], 3)} for p in pairs if p[2] < -0.5]
+    strongest_pos = [{"feature_a": p[0], "feature_b": p[1], "correlation": round(p[2], 3)} for p in pairs if p[2] > 0]
+    strongest_neg = [{"feature_a": p[0], "feature_b": p[1], "correlation": round(p[2], 3)} for p in pairs if p[2] < 0]
     
     return {
         "method": method,
-        "x": numeric_cols,
-        "y": numeric_cols,
+        "x": valid_cols,
+        "y": valid_cols,
         "z": z_values,
         "strongest_positive": strongest_pos[:5],
         "strongest_negative": strongest_neg[::-1][:5]
