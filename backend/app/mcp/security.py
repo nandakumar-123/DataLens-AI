@@ -27,21 +27,23 @@ _SQL_LINE_COMMENT_RE = re.compile(r"--[^\r\n]*")
 
 # Destructive SQL keywords and file/network/sleep functions forbidden in execute_readonly_query
 _FORBIDDEN_SQL_RE = re.compile(
-    r"\b(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|CREATE|REPLACE|MERGE|GRANT|REVOKE|EXEC|EXECUTE|CALL|ATTACH|DETACH|COPY|INSTALL|LOAD|PRAGMA\s+.*=|LOAD_FILE|INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD\s+DATA|XP_CMDSHELL|OPENROWSET|OPENDATASOURCE|PG_READ_FILE|PG_LS_DIR|PG_SLEEP|BENCHMARK|WAITFOR|READ_CSV|READ_CSV_AUTO|READ_PARQUET|READ_JSON|READ_TEXT|READ_BLOB|SQLITE_SCAN|POSTGRES_SCAN|MYSQL_SCAN|PARQUET_SCAN|CSV_SCAN|GLOB|DUCKDB_SECRETS)\b",
+    r"\b(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|CREATE|REPLACE|MERGE|GRANT|REVOKE|EXEC|EXECUTE|CALL|ATTACH|DETACH|COPY|INSTALL|LOAD|VACUUM|REINDEX|PRAGMA\s+.*=|PRAGMA\s+\w+\s*\((?!\s*['\"]?[A-Za-z0-9_.\- ]+['\"]?\s*\))|LOAD_FILE|INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD\s+DATA|XP_CMDSHELL|OPENROWSET|OPENDATASOURCE|PG_READ_FILE|PG_LS_DIR|PG_SLEEP|BENCHMARK|WAITFOR|READ_CSV|READ_CSV_AUTO|READ_PARQUET|READ_JSON|READ_TEXT|READ_BLOB|SQLITE_SCAN|POSTGRES_SCAN|MYSQL_SCAN|PARQUET_SCAN|CSV_SCAN|GLOB|DUCKDB_SECRETS)\b",
     re.IGNORECASE,
 )
 
 
-def _check_ip_safe(ip_obj: ipaddress._BaseAddress) -> None:
+def _check_ip_safe(ip_obj: ipaddress._BaseAddress, allow_private: bool = True) -> None:
     check_ip = getattr(ip_obj, "ipv4_mapped", None) or ip_obj
     if check_ip.is_link_local or check_ip.is_multicast or check_ip.is_unspecified:
         raise ValueError("Access to link-local, multicast, or unspecified IP addresses is not permitted.")
     if str(check_ip).lower() in {"169.254.169.254", "100.100.100.200", "fd00:ec2::254"}:
         raise ValueError("Access to cloud metadata IP addresses is not permitted.")
+    if not allow_private and (check_ip.is_loopback or check_ip.is_private or check_ip.is_reserved):
+        raise ValueError("Access to loopback, private, or reserved IP addresses is not permitted.")
 
 
-def validate_safe_host(host: str, resolve_dns: bool = True) -> str:
-    """Reject cloud-metadata / link-local hosts with a 5-minute TTL DNS cache."""
+def validate_safe_host(host: str, resolve_dns: bool = True, allow_private: bool = True) -> str:
+    """Reject cloud-metadata / link-local hosts (and loopback/private hosts when allow_private=False)."""
     clean = (host or "").strip()
     if not clean:
         raise ValueError("Database host is required.")
@@ -49,6 +51,8 @@ def validate_safe_host(host: str, resolve_dns: bool = True) -> str:
     if lower in _BLOCKED_HOSTNAMES:
         raise ValueError("Access to metadata or restricted hostnames is not permitted.")
     if lower in _LOCAL_FAST_HOSTS:
+        if not allow_private:
+            raise ValueError("Access to loopback or localhost addresses is not permitted.")
         return clean
 
     ip_obj = None
@@ -58,7 +62,7 @@ def validate_safe_host(host: str, resolve_dns: bool = True) -> str:
         ip_obj = None
 
     if ip_obj is not None:
-        _check_ip_safe(ip_obj)
+        _check_ip_safe(ip_obj, allow_private=allow_private)
     elif resolve_dns:
         now = time.monotonic()
         with _DNS_LOCK:
@@ -79,7 +83,7 @@ def validate_safe_host(host: str, resolve_dns: bool = True) -> str:
                 resolved_ips = []
         for ip_str in resolved_ips:
             try:
-                _check_ip_safe(ipaddress.ip_address(ip_str))
+                _check_ip_safe(ipaddress.ip_address(ip_str), allow_private=allow_private)
             except ValueError as exc:
                 if "not permitted" in str(exc):
                     raise
@@ -152,7 +156,13 @@ def validate_readonly_sql(query: str) -> str:
     if _FORBIDDEN_SQL_RE.search(stripped):
         raise ValueError("Destructive, write, or file-access SQL operations are forbidden in read-only mode.")
     upper = stripped.lstrip("(").upper()
-    if not upper.startswith(("SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "PRAGMA")):
+    if upper.startswith("PRAGMA"):
+        if not re.match(
+            r"^PRAGMA\s+(TABLE_INFO|INDEX_LIST|FOREIGN_KEY_LIST|DATABASE_LIST|COLLATION_LIST)\b",
+            upper,
+        ):
+            raise ValueError("Only read-only metadata PRAGMA queries are allowed.")
+    elif not upper.startswith(("SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "EXPLAIN")):
         raise ValueError("Only read-only SELECT, WITH, SHOW, DESCRIBE, or EXPLAIN queries are allowed.")
     return clean
 

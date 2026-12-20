@@ -447,7 +447,7 @@ export default function Agent2ExecutionPage() {
           </div>
 
           <div className="lg:col-span-1">
-            <AgentDetailPanel agent={agents[1]} events={mockEvents} />
+            <AgentDetailPanel agent={agents[1]} events={[]} sessionId={sessionId} />
           </div>
         </div>
       </PageContainer>

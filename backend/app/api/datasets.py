@@ -4,7 +4,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, selectinload
 import io
-from typing import List
+from typing import List, Optional
 import os
 import re
 import subprocess
@@ -19,6 +19,13 @@ from app.schemas.dataset import AnalysisSessionResponse, DatasetMetadataBase
 from app.api.deps import extract_session_token, get_authorized_session
 from app.tools.audit import record_audit_event
 from app.tools.file_validation import SUPPORTED_TABULAR_EXTENSIONS, validate_dataset_bytes
+from app.tools.security import (
+    ensure_path_within_roots,
+    get_allowed_data_roots,
+    safe_internal_error,
+    sanitize_dataframe_for_csv,
+    sanitize_download_filename,
+)
 
 router = APIRouter(
     prefix="/api/datasets",
@@ -238,16 +245,52 @@ async def load_demo_dataset(demo_key: str, request: Request, db: Session = Depen
     )
 
 @router.get("/sessions")
-async def list_recent_sessions(request: Request, limit: int = 15, db: Session = Depends(get_db)):
-    """Returns recent analysis sessions with basic stats."""
+async def list_recent_sessions(
+    request: Request,
+    limit: int = 15,
+    offset: int = 0,
+    q: Optional[str] = None,
+    status: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    sort: str = "newest",
+    db: Session = Depends(get_db),
+):
+    """Returns analysis sessions with SQL-level search, status/date filtering, sorting, and pagination."""
+    from datetime import datetime as _dt
+
     safe_limit = max(1, min(int(limit or 15), 50))
+    safe_offset = max(0, int(offset or 0))
     provided_token = extract_session_token(request)
     query = db.query(AnalysisSession).options(selectinload(AnalysisSession.datasets))
     if provided_token:
         query = query.filter(AnalysisSession.owner_token == provided_token)
     elif settings.STRICT_SESSION_AUTH:
         return []
-    sessions = query.order_by(AnalysisSession.created_at.desc()).limit(safe_limit).all()
+
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        query = query.filter(
+            AnalysisSession.id.ilike(term)
+            | AnalysisSession.datasets.any(DatasetMetadata.original_filename.ilike(term))
+        )
+    if status and status.strip():
+        query = query.filter(AnalysisSession.status == status.strip())
+    if date_from and date_from.strip():
+        try:
+            dt_from = _dt.fromisoformat(date_from.strip())
+            query = query.filter(AnalysisSession.created_at >= dt_from)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_from format. Use ISO-8601 (YYYY-MM-DD).")
+    if date_to and date_to.strip():
+        try:
+            dt_to = _dt.fromisoformat(date_to.strip())
+            query = query.filter(AnalysisSession.created_at <= dt_to)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_to format. Use ISO-8601 (YYYY-MM-DD).")
+
+    order_col = AnalysisSession.created_at.asc() if sort == "oldest" else AnalysisSession.created_at.desc()
+    sessions = query.order_by(order_col).offset(safe_offset).limit(safe_limit).all()
     result = []
     for s in sessions:
         ds_names = [d.original_filename for d in s.datasets]
@@ -290,7 +333,7 @@ async def collect_web_dataset_endpoint(
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Web collection failed: {str(exc)}")
+        raise safe_internal_error(exc, "Web collection failed")
 
     df = collected["df"]
     provided_token = extract_session_token(request)
@@ -345,23 +388,24 @@ async def download_collected_web_dataset(
     if not ds or not os.path.exists(ds.internal_path):
         raise HTTPException(status_code=404, detail="Collected dataset not found.")
 
+    safe_path = ensure_path_within_roots(ds.internal_path, get_allowed_data_roots())
+
     import pandas as pd
-    base = os.path.splitext(ds.original_filename)[0]
+    base = sanitize_download_filename(os.path.splitext(ds.original_filename)[0], "web_dataset")
+    df = sanitize_dataframe_for_csv(pd.read_csv(safe_path, low_memory=False))
     if format.lower() == "xlsx":
-        df = pd.read_csv(ds.internal_path, low_memory=False)
         buf = io.BytesIO()
         df.to_excel(buf, index=False)
         buf.seek(0)
         return StreamingResponse(
             buf,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename={base}.xlsx"},
+            headers={"Content-Disposition": f'attachment; filename="{base}.xlsx"'},
         )
-    with open(ds.internal_path, "rb") as f:
-        csv_bytes = f.read()
+    csv_bytes = df.to_csv(index=False).encode("utf-8")
     return StreamingResponse(
         io.BytesIO(csv_bytes),
         media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename={base}.csv"},
+        headers={"Content-Disposition": f'attachment; filename="{base}.csv"'},
     )
 

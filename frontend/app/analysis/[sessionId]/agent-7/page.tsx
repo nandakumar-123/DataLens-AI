@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useEffect, useState, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import { analysisApi, Agent7RecommendResponse, Agent7TrainResponse } from "../../../../lib/api/analysis";
 import ReactMarkdown from "react-markdown";
@@ -17,7 +17,22 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
   const [selectedToImprove, setSelectedToImprove] = useState<Set<string>>(new Set());
   const [useAiBoost, setUseAiBoost] = useState(true);
   const [isImproving, setIsImproving] = useState(false);
+  const [sseProgress, setSseProgress] = useState<{ pct: number; stage: string; modelName?: string | null; message: string } | null>(null);
+  const [shapGlobal, setShapGlobal] = useState<any | null>(null);
+  const [loadingShap, setLoadingShap] = useState(false);
+  const [driftBaseline, setDriftBaseline] = useState<any | null>(null);
+  const [loadingDrift, setLoadingDrift] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     loadRecommendations();
@@ -25,8 +40,14 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
 
   const loadRecommendations = async () => {
     try {
-      const res = await analysisApi.agent7Recommend(sessionId);
+      const [res, existingTrain] = await Promise.all([
+        analysisApi.agent7Recommend(sessionId),
+        analysisApi.getAgent7Result(sessionId).catch(() => null),
+      ]);
       setRecommendData(res);
+      if (existingTrain && existingTrain.trained_models && existingTrain.trained_models.length > 0) {
+        setTrainResult(existingTrain);
+      }
       // Pre-select AI recommended models
       const initialSelection = new Set<string>();
       res.ai_recommended_models.forEach(m => {
@@ -52,41 +73,137 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
 
   const startTraining = async () => {
     if (selectedModels.size === 0) return;
-    setIsTraining(true);
-    setTrainResult(null); // Reset so the UI goes back to training mode
-    setTrainProgress(["✓ Preparing data", "✓ Building preprocessing pipeline", "● Training models..."]);
-    
-    try {
-      const res = await analysisApi.agent7Train(sessionId, Array.from(selectedModels));
-      setTrainResult(res);
-      setSelectedToImprove(new Set((res.trained_models || []).map((m: any) => m.name)));
-      setTrainProgress(prev => [...prev.slice(0, 2), "✓ Models trained successfully!", "✓ Evaluated models", "✓ Selected best model"]);
-    } catch (err: any) {
-      setError(err.message || "Training failed");
-    } finally {
-      setIsTraining(false);
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
     }
+    setIsTraining(true);
+    setTrainResult(null);
+    setError(null);
+    setSseProgress({ pct: 0, stage: "started", modelName: null, message: "Connecting to live training stream..." });
+
+    const url = analysisApi.getAgent7TrainStreamUrl(sessionId, Array.from(selectedModels));
+    const es = new EventSource(url);
+    eventSourceRef.current = es;
+
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.stage === "failed") {
+          setError(data.error || "Training failed");
+          setSseProgress(null);
+          setIsTraining(false);
+          es.close();
+          eventSourceRef.current = null;
+          return;
+        }
+        setSseProgress({
+          pct: typeof data.progress_pct === "number" ? data.progress_pct : 0,
+          stage: data.stage || "running",
+          modelName: data.model_name,
+          message: data.message || "Processing...",
+        });
+        if (data.stage === "completed" && data.result) {
+          setTrainResult(data.result);
+          setSelectedToImprove(new Set((data.result.trained_models || []).map((m: any) => m.name)));
+          setIsTraining(false);
+          es.close();
+          eventSourceRef.current = null;
+        }
+      } catch {
+        // Ignore malformed keepalive chunks
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      eventSourceRef.current = null;
+      setIsTraining(false);
+      setSseProgress(null);
+      setError("Live training stream disconnected. Please check backend port 8000 and retry.");
+    };
   };
 
   const toggleImproveModel = (modelName: string) => {
-    const next = new Set(selectedToImprove);
-    if (next.has(modelName)) next.delete(modelName);
-    else next.add(modelName);
-    setSelectedToImprove(next);
+    const newSet = new Set(selectedToImprove);
+    if (newSet.has(modelName)) newSet.delete(modelName);
+    else newSet.add(modelName);
+    setSelectedToImprove(newSet);
   };
 
   const handleImproveModels = async (modelsToImprove: string[]) => {
     if (modelsToImprove.length === 0) return;
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
     setIsImproving(true);
     setError(null);
-    try {
-      const res = await analysisApi.agent7Improve(sessionId, modelsToImprove, useAiBoost);
-      setTrainResult(res);
-      setSelectedToImprove(new Set((res.trained_models || []).map((m: any) => m.name)));
-    } catch (err: any) {
-      setError(err.message || "Model improvement failed");
-    } finally {
+    setSseProgress({ pct: 0, stage: "started", modelName: null, message: "Connecting to live improvement stream..." });
+
+    const url = analysisApi.getAgent7ImproveStreamUrl(sessionId, modelsToImprove, useAiBoost);
+    const es = new EventSource(url);
+    eventSourceRef.current = es;
+
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.stage === "failed") {
+          setError(data.error || "Model improvement failed");
+          setSseProgress(null);
+          setIsImproving(false);
+          es.close();
+          eventSourceRef.current = null;
+          return;
+        }
+        setSseProgress({
+          pct: typeof data.progress_pct === "number" ? data.progress_pct : 0,
+          stage: data.stage || "optimizing",
+          modelName: data.model_name,
+          message: data.message || "Optimizing...",
+        });
+        if (data.stage === "completed" && data.result) {
+          setTrainResult(data.result);
+          setSelectedToImprove(new Set((data.result.trained_models || []).map((m: any) => m.name)));
+          setIsImproving(false);
+          es.close();
+          eventSourceRef.current = null;
+        }
+      } catch {
+        // Ignore malformed chunks
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      eventSourceRef.current = null;
       setIsImproving(false);
+      setSseProgress(null);
+      setError("Live improvement stream disconnected. Please retry.");
+    };
+  };
+
+  const handleExplainGlobal = async (modelId: string) => {
+    setLoadingShap(true);
+    try {
+      const res = await analysisApi.agent7ExplainGlobal(sessionId, modelId);
+      setShapGlobal(res);
+    } catch (err: any) {
+      setShapGlobal({ supported: false, reason: err.message || "Failed to load SHAP explanation" });
+    } finally {
+      setLoadingShap(false);
+    }
+  };
+
+  const handleLoadDriftBaseline = async () => {
+    setLoadingDrift(true);
+    try {
+      const res = await analysisApi.agent7DriftBaseline(sessionId);
+      setDriftBaseline(res);
+    } catch (err: any) {
+      setDriftBaseline({ error: err.message || "Baseline distribution unavailable" });
+    } finally {
+      setLoadingDrift(false);
     }
   };
 
@@ -137,7 +254,19 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
             </h1>
             <p className="text-gray-500 text-sm mt-1">Agent 7 AutoML & Performance Benchmarking</p>
           </div>
-          <div className="flex items-center space-x-2 text-xs font-mono text-gray-400">
+          <div className="flex items-center flex-wrap gap-2 text-xs font-mono text-gray-400">
+            <a
+              href={`/analysis/${sessionId}/experiments`}
+              className="font-sans font-semibold px-3 py-1 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 transition-colors"
+            >
+              Experiments
+            </a>
+            <a
+              href="/benchmarks"
+              className="font-sans font-semibold px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors"
+            >
+              ML Benchmarks
+            </a>
             <span className="text-emerald-600 font-medium">A1-A6 ✓</span>
             <span>→</span>
             <span className="text-emerald-600 font-bold bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">Agent 7 ●</span>
@@ -739,6 +868,15 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => handleExplainGlobal(m.model_id)}
+                                  disabled={loadingShap}
+                                  title="Inspect Global SHAP Feature Importance"
+                                  className="px-2.5 py-1 rounded-md text-xs font-bold bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 disabled:opacity-50"
+                                >
+                                  {loadingShap ? "SHAP..." : "SHAP"}
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handleDownload(m.model_id)}
                                   title={`Download ${m.name} (.pkl) — Live CV: ${cvPct}`}
                                   className="px-2.5 py-1 rounded-md text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
@@ -759,6 +897,98 @@ export default function Agent7Page({ params }: { params: Promise<{ sessionId: st
                       })}
                     </tbody>
                   </table>
+                </div>
+              </div>
+
+              {/* Global SHAP Explainability & Data Drift Monitor */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Global SHAP Panel */}
+                <div className="bg-white border border-purple-200 rounded-2xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-extrabold text-purple-950 flex items-center gap-2">
+                      <span>🔍</span> Global SHAP Feature Importance
+                    </h3>
+                    {trainResult.best_model?.model_id && (
+                      <button
+                        type="button"
+                        onClick={() => handleExplainGlobal(trainResult.best_model.model_id)}
+                        disabled={loadingShap}
+                        className="px-3 py-1 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50"
+                      >
+                        {loadingShap ? "Computing SHAP..." : "Explain Best Model"}
+                      </button>
+                    )}
+                  </div>
+                  {!shapGlobal ? (
+                    <p className="text-xs text-gray-500">Click <strong>SHAP</strong> on any model row or <strong>Explain Best Model</strong> to compute true SHAP feature attributions.</p>
+                  ) : shapGlobal.supported === false ? (
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                      {shapGlobal.reason || "SHAP is not supported for this model."}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-[11px] text-gray-500 font-mono">
+                        <span>Model: <strong className="text-gray-800">{shapGlobal.model_name}</strong></span>
+                        <span>Explainer: <strong className="text-purple-700">{shapGlobal.explainer}</strong> ({shapGlobal.sample_count} samples)</span>
+                      </div>
+                      {(shapGlobal.features || []).slice(0, 8).map((f: any) => (
+                        <div key={f.feature} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="font-semibold text-gray-800 truncate max-w-[65%]">{f.feature}</span>
+                            <span className="font-mono text-purple-700 font-bold">{f.relative_pct}% ({f.importance.toFixed(4)})</span>
+                          </div>
+                          <div className="w-full h-2 bg-purple-50 rounded-full overflow-hidden">
+                            <div className="h-full bg-gradient-to-r from-purple-600 to-indigo-500 rounded-full" style={{ width: `${Math.min(100, f.relative_pct)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Data Drift Baseline & Monitor Panel */}
+                <div className="bg-white border border-cyan-200 rounded-2xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-extrabold text-cyan-950 flex items-center gap-2">
+                      <span>📡</span> Data Drift Monitor (PSI / KS Baseline)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={handleLoadDriftBaseline}
+                      disabled={loadingDrift}
+                      className="px-3 py-1 rounded-lg text-xs font-bold bg-cyan-600 hover:bg-cyan-700 text-white disabled:opacity-50"
+                    >
+                      {loadingDrift ? "Loading..." : "Load Baseline"}
+                    </button>
+                  </div>
+                  {!driftBaseline ? (
+                    <p className="text-xs text-gray-500">Click <strong>Load Baseline</strong> to inspect the stored training distribution summary and PSI/KS drift thresholds.</p>
+                  ) : driftBaseline.error ? (
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">{driftBaseline.error}</div>
+                  ) : (
+                    <div className="space-y-3 text-xs">
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="p-2 rounded-lg bg-cyan-50 border border-cyan-100">
+                          <div className="text-[10px] text-cyan-700 font-bold uppercase">PSI Stable</div>
+                          <div className="font-mono font-bold text-cyan-950">{driftBaseline.thresholds?.psi_stable}</div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-amber-50 border border-amber-100">
+                          <div className="text-[10px] text-amber-700 font-bold uppercase">Moderate</div>
+                          <div className="font-mono font-bold text-amber-900">{driftBaseline.thresholds?.psi_moderate}</div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-rose-50 border border-rose-100">
+                          <div className="text-[10px] text-rose-700 font-bold uppercase">Significant</div>
+                          <div className="font-mono font-bold text-rose-900">{driftBaseline.thresholds?.psi_significant}</div>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-gray-600 bg-slate-50 p-2 rounded border border-slate-200">
+                        {driftBaseline.thresholds?.note}
+                      </p>
+                      <div className="text-[11px] font-mono text-gray-700">
+                        Monitored Baseline Features: <strong>{Object.keys(driftBaseline.baseline_profile?.features || {}).length}</strong>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 

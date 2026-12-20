@@ -17,8 +17,8 @@ elif _IS_SQLITE:
     engine = create_engine(
         settings.DATABASE_URL,
         connect_args={"check_same_thread": False, "timeout": 30.0},
-        pool_size=30,
-        max_overflow=70,
+        pool_size=5,
+        max_overflow=10,
         pool_timeout=30,
         pool_pre_ping=True,
         pool_recycle=1800,

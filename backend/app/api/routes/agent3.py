@@ -10,6 +10,8 @@ from app.database.database import get_db
 from app.models.dataset import AnalysisSession
 from app.api.deps import get_authorized_session
 from app.tools.profiling import sanitize_for_json
+from app.tools.data_loader import load_dataframe
+from app.tools.security import ensure_path_within_roots, get_allowed_data_roots, safe_internal_error
 
 router = APIRouter()
 
@@ -34,7 +36,7 @@ async def validate_dataset(
         db.commit()
 
         def _validate_sync():
-            df = pd.read_csv(current_path, low_memory=False)
+            df = load_dataframe(current_path)
             if df.empty or len(df.columns) == 0:
                 raise ValueError("Dataset is empty or has no columns.")
 
@@ -62,7 +64,7 @@ async def validate_dataset(
     except Exception as e:
         session.status = "agent_3_error"
         db.commit()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(e, "Dataset validation failed")
 
 
 @router.get("/{session_id}/agent-3/download")
@@ -79,8 +81,9 @@ async def download_agent3_dataset(
     if not current_path or not os.path.exists(current_path):
         raise HTTPException(status_code=404, detail="Dataset not found")
 
+    safe_path = ensure_path_within_roots(current_path, get_allowed_data_roots())
     return FileResponse(
-        path=current_path,
+        path=safe_path,
         filename=f"datalens_ready_{session_id}.csv",
         media_type="text/csv",
     )

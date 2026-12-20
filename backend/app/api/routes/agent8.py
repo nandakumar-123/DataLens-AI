@@ -11,6 +11,7 @@ from app.api.deps import get_authorized_session
 from app.tools.audit import record_audit_event, verify_llm_numbers
 from app.tools.agent8_reporting import generate_agent8_report_data
 from app.tools.llm_client import call_llm_sync, call_llm_sync_with_meta, is_llm_available, list_llm_providers
+from app.tools.security import ensure_path_within_roots, get_allowed_data_roots, safe_internal_error
 
 router = APIRouter()
 
@@ -123,7 +124,7 @@ async def agent8_download(
             headers = {"Content-Disposition": f"attachment; filename={filename_base}.md"}
             return PlainTextResponse(content=markdown_content, headers=headers)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate {format.upper()} report: {str(e)}")
+        raise safe_internal_error(e, f"Failed to generate {format.upper()} report")
 
 
 @router.post("/{session_id}/agent-8/chat")
@@ -175,7 +176,7 @@ EXPECTED JSON SCHEMA:
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"AI Chat failed: {str(e)}")
+        raise safe_internal_error(e, "AI Chat failed")
 
 
 @router.post("/{session_id}/agent-8/notebook-chat")
@@ -316,18 +317,28 @@ def agent8_notebook_run(
     request: NotebookRunRequest,
     session: AnalysisSession = Depends(get_authorized_session),
 ):
-    """Safely executes a Python notebook cell in an AST-sandboxed environment and returns stdout, tables, and charts."""
+    """Executes a Python notebook cell in an isolated subprocess with AST checks, stripped env, and timeout."""
     import os
-    from app.tools.notebook_runner import execute_notebook_cell_safe
+    from app.tools.notebook_runner import execute_notebook_cell_isolated
+    from app.tools.security import redact_internal_paths
 
     a2_state = json.loads(session.agent2_state_json) if session.agent2_state_json else {}
     dataset_path = a2_state.get("current_path", session.combined_dataset_path)
     if not dataset_path or not os.path.exists(dataset_path):
         raise HTTPException(status_code=400, detail="Dataset file not found for notebook execution.")
 
+    safe_dataset_path = ensure_path_within_roots(dataset_path, get_allowed_data_roots(include_models=False))
+
     try:
-        return execute_notebook_cell_safe(request.code, dataset_path)
+        return execute_notebook_cell_isolated(request.code, safe_dataset_path)
     except ValueError as ve:
-        return {"status": "warning", "warning": str(ve), "stdout": "", "tables": [], "images": []}
+        return {"status": "warning", "ok": False, "warning": str(ve), "stdout": "", "tables": [], "images": []}
     except Exception as exc:
-        return {"status": "error", "warning": f"Runtime error: {str(exc)}", "stdout": "", "tables": [], "images": []}
+        return {
+            "status": "error",
+            "ok": False,
+            "warning": f"Runtime error: {redact_internal_paths(str(exc))}",
+            "stdout": "",
+            "tables": [],
+            "images": [],
+        }

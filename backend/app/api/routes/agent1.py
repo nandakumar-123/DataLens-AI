@@ -16,6 +16,7 @@ from app.tools.profiling import profile_dataset, sanitize_for_json
 from app.tools.audit import record_audit_event, record_dataset_version
 from app.tools.relationship_analysis import analyze_relationships
 from app.tools.combination import execute_join, execute_concatenate
+from app.tools.security import ensure_path_within_roots, get_allowed_data_roots, safe_internal_error
 from app.agents.ingestion_agent import recommend_relationship
 from app.agents.combination_agent import generate_combination_plan
 from app.config.config import settings
@@ -63,7 +64,7 @@ async def run_agent_1_profile(
         try:
             profiles = await asyncio.to_thread(_profile_all)
         except FileNotFoundError as fnf:
-            raise HTTPException(status_code=500, detail=str(fnf))
+            raise safe_internal_error(fnf, "Source dataset file missing")
 
         if len(datasets) == 1:
             session.combined_dataset_path = datasets[0].internal_path
@@ -113,7 +114,7 @@ async def run_agent_1_profile(
     except Exception as e:
         session.status = "agent_1_error"
         db.commit()
-        raise HTTPException(status_code=500, detail=f"Agent 1 processing failed: {str(e)}")
+        raise safe_internal_error(e, "Agent 1 processing failed")
 
 
 @router.post("/{session_id}/agent-1/combination-plan")
@@ -258,8 +259,9 @@ async def download_combined(
     if not session.combined_dataset_path or not os.path.exists(session.combined_dataset_path):
         raise HTTPException(status_code=404, detail="Combined dataset not found")
 
+    safe_path = ensure_path_within_roots(session.combined_dataset_path, get_allowed_data_roots())
     return FileResponse(
-        path=session.combined_dataset_path,
+        path=safe_path,
         filename=f"datalens_combined_{session_id}.csv",
         media_type="text/csv",
     )

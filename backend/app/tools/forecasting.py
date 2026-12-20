@@ -158,6 +158,28 @@ def compute_timeseries_forecast(
         })
 
     direction = "upward" if slope > 0 else ("downward" if slope < 0 else "flat")
+
+    # Chronological holdout backtest (last ~20% of periods) for honest accuracy metrics
+    backtest_metrics: Optional[Dict[str, Any]] = None
+    if len(y) >= 8:
+        holdout_n = max(2, int(round(len(y) * 0.2)))
+        split_idx = len(y) - holdout_n
+        if split_idx >= 3:
+            bt_slope, bt_intercept = np.polyfit(x[:split_idx], y[:split_idx], 1)
+            bt_pred = bt_slope * x[split_idx:] + bt_intercept
+            bt_actual = y[split_idx:]
+            err = bt_actual - bt_pred
+            mae = float(np.mean(np.abs(err)))
+            rmse = float(np.sqrt(np.mean(err ** 2)))
+            nonzero = np.abs(bt_actual) > 1e-9
+            mape = float(np.mean(np.abs(err[nonzero] / bt_actual[nonzero])) * 100.0) if np.any(nonzero) else None
+            backtest_metrics = {
+                "holdout_periods": int(holdout_n),
+                "mae": round(mae, 4),
+                "rmse": round(rmse, 4),
+                "mape": round(mape, 2) if mape is not None else None,
+            }
+
     return {
         "date_column": chosen_date,
         "metric_column": chosen_metric,
@@ -165,5 +187,6 @@ def compute_timeseries_forecast(
         "horizon": safe_horizon,
         "trend_direction": direction,
         "slope_per_period": round(float(slope), 4),
+        "backtest_metrics": backtest_metrics,
         "points": points,
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -27,6 +27,7 @@ import { mockAgents, mockEvents } from '../../lib/mock/workflow';
 import { AgentDefinition } from '../../types/workflow';
 import { datasetsApi, ValidateDatasetsResponse } from '../../lib/api/datasets';
 import { analysisApi } from '../../lib/api/analysis';
+import { fetchApi } from '../../lib/api/client';
 import {
   connectorsApi,
   ConnectResponse,
@@ -55,6 +56,47 @@ export default function AnalysisPage() {
 
   // Database connector state
   const [isConnectorModalOpen, setIsConnectorModalOpen] = useState(false);
+
+  // Session Search, Filter, Sort & Pagination State
+  const [sessionQuery, setSessionQuery] = useState('');
+  const [sessionStatus, setSessionStatus] = useState('');
+  const [sessionDateFrom, setSessionDateFrom] = useState('');
+  const [sessionDateTo, setSessionDateTo] = useState('');
+  const [sessionSort, setSessionSort] = useState<'newest' | 'oldest'>('newest');
+  const [sessionOffset, setSessionOffset] = useState(0);
+  const SESSION_LIMIT = 5;
+  const [sessionList, setSessionList] = useState<any[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
+      setLoadingSessions(true);
+      setSessionError(null);
+      try {
+        const params = new URLSearchParams({
+          limit: String(SESSION_LIMIT),
+          offset: String(sessionOffset),
+          sort: sessionSort,
+        });
+        if (sessionQuery.trim()) params.set('q', sessionQuery.trim());
+        if (sessionStatus) params.set('status', sessionStatus);
+        if (sessionDateFrom) params.set('date_from', sessionDateFrom);
+        if (sessionDateTo) params.set('date_to', sessionDateTo);
+        const rows = await fetchApi<any[]>(`/datasets/sessions?${params.toString()}`, { method: 'GET' });
+        if (active) setSessionList(Array.isArray(rows) ? rows : []);
+      } catch (err: any) {
+        if (active) setSessionError(err.message || 'Failed to load sessions');
+      } finally {
+        if (active) setLoadingSessions(false);
+      }
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [sessionQuery, sessionStatus, sessionDateFrom, sessionDateTo, sessionSort, sessionOffset]);
   const [webTopic, setWebTopic] = useState('');
   const [webHistorical, setWebHistorical] = useState(false);
   const [planningWeb, setPlanningWeb] = useState(false);
@@ -290,12 +332,28 @@ export default function AnalysisPage() {
                 Choose a data source to launch the 8-agent analytical pipeline
               </p>
             </div>
-            {sessionId && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 self-start sm:self-auto">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Session Ready ({sessionId.slice(0, 8)})
-              </span>
-            )}
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <a
+                href="/benchmarks"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors"
+              >
+                ML Benchmarks
+              </a>
+              {sessionId && (
+                <a
+                  href={`/analysis/${sessionId}/experiments`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 transition-colors"
+                >
+                  Experiments
+                </a>
+              )}
+              {sessionId && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Session Ready ({sessionId.slice(0, 8)})
+                </span>
+              )}
+            </div>
           </div>
           <AgentWorkflow agents={agents} />
         </div>
@@ -883,6 +941,118 @@ export default function AnalysisPage() {
                   </CardContent>
                 </Card>
 
+                {/* Session Search, Filter & Pagination */}
+                <Card>
+                  <CardContent className="p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-gray-900">Recent Analysis Sessions</h3>
+                        <p className="text-xs text-gray-500">Search by session ID or dataset name, filter by status/date, and resume any workflow.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSessionQuery('');
+                          setSessionStatus('');
+                          setSessionDateFrom('');
+                          setSessionDateTo('');
+                          setSessionSort('newest');
+                          setSessionOffset(0);
+                        }}
+                        className="px-3 py-1 rounded-lg text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700"
+                      >
+                        Clear Filters
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                      <input
+                        type="text"
+                        value={sessionQuery}
+                        onChange={(e) => { setSessionQuery(e.target.value); setSessionOffset(0); }}
+                        placeholder="Search dataset or session..."
+                        className="lg:col-span-2 px-3 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
+                      />
+                      <select
+                        value={sessionStatus}
+                        onChange={(e) => { setSessionStatus(e.target.value); setSessionOffset(0); }}
+                        className="px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white"
+                      >
+                        <option value="">All Statuses</option>
+                        <option value="uploaded">Uploaded</option>
+                        <option value="agent_7_completed">Agent 7 Completed</option>
+                        <option value="completed">Completed</option>
+                      </select>
+                      <input
+                        type="date"
+                        value={sessionDateFrom}
+                        onChange={(e) => { setSessionDateFrom(e.target.value); setSessionOffset(0); }}
+                        title="From Date"
+                        className="px-2.5 py-2 text-xs border border-gray-200 rounded-lg"
+                      />
+                      <select
+                        value={sessionSort}
+                        onChange={(e) => { setSessionSort(e.target.value as 'newest' | 'oldest'); setSessionOffset(0); }}
+                        className="px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white"
+                      >
+                        <option value="newest">Newest First</option>
+                        <option value="oldest">Oldest First</option>
+                      </select>
+                    </div>
+
+                    {loadingSessions ? (
+                      <p className="text-xs text-gray-500 py-3">Loading sessions...</p>
+                    ) : sessionError ? (
+                      <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 p-2.5 rounded-lg">{sessionError}</p>
+                    ) : sessionList.length === 0 ? (
+                      <p className="text-xs text-gray-500 py-3">No matching analysis sessions found.</p>
+                    ) : (
+                      <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+                        {sessionList.map((s: any) => (
+                          <div key={s.session_id} className="p-3 bg-white hover:bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div>
+                              <div className="font-bold text-gray-900">
+                                {(s.datasets && s.datasets.length > 0) ? s.datasets.join(', ') : s.session_id}
+                              </div>
+                              <div className="text-[11px] text-gray-500 font-mono">
+                                {s.session_id.slice(0, 8)}... · {s.status} · {s.created_at ? s.created_at.slice(0, 10) : ''}
+                              </div>
+                            </div>
+                            <Link
+                              href={`/analysis/${s.session_id}/agent-1`}
+                              className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold"
+                            >
+                              Open →
+                            </Link>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1 text-xs">
+                      <button
+                        type="button"
+                        disabled={sessionOffset === 0 || loadingSessions}
+                        onClick={() => setSessionOffset(Math.max(0, sessionOffset - SESSION_LIMIT))}
+                        className="px-3 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40"
+                      >
+                        ← Prev
+                      </button>
+                      <span className="text-gray-500 font-mono">
+                        Showing {sessionOffset + 1}–{sessionOffset + sessionList.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={sessionList.length < SESSION_LIMIT || loadingSessions}
+                        onClick={() => setSessionOffset(sessionOffset + SESSION_LIMIT)}
+                        className="px-3 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40"
+                      >
+                        Next →
+                      </button>
+                    </div>
+                  </CardContent>
+                </Card>
+
                 <div className="flex items-center justify-between pt-2">
                   <Link href="/">
                     <Button variant="ghost">Back to Home</Button>
@@ -896,7 +1066,7 @@ export default function AnalysisPage() {
               </div>
 
               <div className="lg:col-span-1">
-                <AgentDetailPanel agent={activeAgent} events={mockEvents} />
+                <AgentDetailPanel agent={activeAgent} events={[]} sessionId={sessionId} />
               </div>
             </div>
           </>

@@ -4,13 +4,15 @@ import time
 import joblib
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
-from sklearn.model_selection import StratifiedKFold, KFold, cross_val_score
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.model_selection import StratifiedKFold, KFold, cross_val_score, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler, RobustScaler, OneHotEncoder, LabelEncoder
-from sklearn.compose import ColumnTransformer
+from sklearn.compose import ColumnTransformer, make_column_selector
+from app.tools.feature_engineering import DataLensFeatureEngineer
 from sklearn.inspection import permutation_importance
 
 # Classification Metrics
@@ -121,7 +123,7 @@ def get_model_instance(model_name: str, random_state: int = 42, class_weight: Op
         "AdaBoost": AdaBoostClassifier(random_state=random_state),
         "MLP Classifier": MLPClassifier(random_state=random_state, max_iter=500),
         "Linear Discriminant Analysis": LinearDiscriminantAnalysis(),
-        "Quadratic Discriminant Analysis": QuadraticDiscriminantAnalysis(),
+        "Quadratic Discriminant Analysis": QuadraticDiscriminantAnalysis(solver="eigen", shrinkage="auto"),
 
         # Regression
         "Linear Regression": LinearRegression(),
@@ -214,6 +216,26 @@ def build_preprocessor(
         transformers.append(("cat", categorical_transformer, categorical_features))
 
     return ColumnTransformer(transformers=transformers, remainder="drop")
+
+
+def build_dynamic_preprocessor(numeric_scaler: str = "robust") -> ColumnTransformer:
+    """ColumnTransformer that dynamically selects numeric and categorical columns after DataLensFeatureEngineer."""
+    scaler = RobustScaler() if numeric_scaler == "robust" else StandardScaler()
+    numeric_transformer = Pipeline(steps=[
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", scaler),
+    ])
+    categorical_transformer = Pipeline(steps=[
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False, max_categories=25)),
+    ])
+    return ColumnTransformer(
+        transformers=[
+            ("num", numeric_transformer, make_column_selector(dtype_include=np.number)),
+            ("cat", categorical_transformer, make_column_selector(dtype_exclude=np.number)),
+        ],
+        remainder="drop",
+    )
 
 
 def evaluate_classification(y_true, y_pred, y_prob) -> Dict[str, Any]:
@@ -428,9 +450,60 @@ def train_supervised(model_name: str, df: pd.DataFrame, features: List[str], tar
         "retrained_count": max(0, len(attempts) - 1),
         "winning_strategy": final_attempt.get("description", "Baseline"),
         "selected_features": selected_features,
+        "class_labels": final_attempt.get("class_labels"),
         "generalization_gap": round(final_attempt["train_score"] - final_attempt["cv_score"], 4),
         "feature_importances": feature_importances,
     }
+
+
+def decode_predictions(pipeline: Any, preds: Any, class_labels: Optional[List[Any]] = None) -> List[Any]:
+    """Decodes integer-encoded classification predictions back to original labels when available."""
+    labels = class_labels if class_labels is not None else getattr(pipeline, "datalens_class_labels_", None)
+    raw_list = preds.tolist() if hasattr(preds, "tolist") else list(preds)
+    if not labels:
+        return [p.item() if hasattr(p, "item") else p for p in raw_list]
+    decoded: List[Any] = []
+    for p in raw_list:
+        val = p.item() if hasattr(p, "item") else p
+        try:
+            idx = int(val)
+            if 0 <= idx < len(labels):
+                decoded.append(labels[idx])
+                continue
+        except (TypeError, ValueError):
+            pass
+        decoded.append(val)
+    return decoded
+
+
+def format_class_probabilities(
+    pipeline: Any,
+    probs_row: Any,
+    class_labels: Optional[List[Any]] = None,
+) -> Dict[str, float]:
+    """Maps predict_proba row values to class names aligned with pipeline.classes_."""
+    labels = class_labels if class_labels is not None else getattr(pipeline, "datalens_class_labels_", None)
+    classes = getattr(pipeline, "classes_", None)
+    out: Dict[str, float] = {}
+    for i, prob in enumerate(probs_row):
+        key = None
+        if classes is not None and i < len(classes):
+            cls_val = classes[i].item() if hasattr(classes[i], "item") else classes[i]
+            if labels is not None:
+                try:
+                    idx = int(cls_val)
+                    if 0 <= idx < len(labels):
+                        key = str(labels[idx])
+                except (TypeError, ValueError):
+                    key = str(cls_val)
+            else:
+                key = str(cls_val)
+        elif labels is not None and i < len(labels):
+            key = str(labels[i])
+        else:
+            key = str(i)
+        out[key] = round(float(prob), 6)
+    return out
 
 
 def train_voting_ensemble(
@@ -444,16 +517,15 @@ def train_voting_ensemble(
     Combines 2-3 diverse algorithms into a soft/hard Voting Ensemble as a final
     accuracy recovery strategy when single models struggle.
     """
-    from app.tools.diagnosis import train_and_evaluate, diagnose_status
+    from app.tools.diagnosis import train_and_evaluate, diagnose_status, prepare_supervised_xy
 
     start_time = time.time()
-    valid_idx = df[target].notna()
-    X = df.loc[valid_idx, features]
-    y = df.loc[valid_idx, target]
+    try:
+        X, y, class_labels, _ = prepare_supervised_xy(df, features, target, problem_type)
+    except Exception:
+        return None
     if len(X) < 10:
         return None
-    if problem_type == "classification":
-        y = LabelEncoder().fit_transform(y)
 
     estimators = []
     for cname in candidate_names[:3]:
@@ -468,17 +540,22 @@ def train_voting_ensemble(
     if len(estimators) < 2:
         return None
 
-    preprocessor = build_preprocessor(df, features, numeric_scaler="robust")
     if problem_type == "classification":
         can_soft = all(hasattr(est, "predict_proba") for _, est in estimators)
         voter = VotingClassifier(estimators=estimators, voting="soft" if can_soft else "hard", n_jobs=1)
     else:
         voter = VotingRegressor(estimators=estimators, n_jobs=1)
 
-    pipeline = Pipeline(steps=[("preprocessor", preprocessor), ("model", voter)])
+    pipeline = Pipeline(steps=[
+        ("feature_engineer", DataLensFeatureEngineer(enable_engineering=True)),
+        ("preprocessor", build_dynamic_preprocessor(numeric_scaler="robust")),
+        ("model", voter),
+    ])
     train_score, cv_score, metrics = train_and_evaluate(pipeline, X, y, problem_type)
     if cv_score <= -900:
         return None
+    if class_labels is not None:
+        pipeline.datalens_class_labels_ = class_labels
 
     status = diagnose_status(train_score, cv_score, problem_type)
     model_id = str(uuid.uuid4())
@@ -513,6 +590,7 @@ def train_voting_ensemble(
         "retrained_count": 1,
         "winning_strategy": "AutoML Voting Ensemble Recovery",
         "selected_features": features,
+        "class_labels": class_labels,
         "generalization_gap": round(train_score - cv_score, 4),
         "feature_importances": feature_importances,
     }
@@ -595,6 +673,38 @@ def train_unsupervised(model_name: str, df: pd.DataFrame, features: List[str]) -
     }
 
 
+def _should_accept_candidate(
+    base_cv: float,
+    base_gap: float,
+    cand_cv: float,
+    cand_gap: float,
+    is_overfitting: bool,
+) -> Tuple[bool, str]:
+    """
+    Mathematically justified model-selection gate (higher CV is better for both
+    classification accuracy and regression R^2):
+    - Never replace a stronger baseline with a materially worse candidate.
+    - When overfitting is flagged, allow a small CV tolerance (<= 0.01) only if
+      generalization gap shrinks materially (> 0.02).
+    """
+    if cand_cv > base_cv + 1e-4:
+        return True, f"Accepted candidate: CV improved from {base_cv:.4f} to {cand_cv:.4f}."
+    if is_overfitting and cand_cv >= base_cv - 0.01 and cand_gap < base_gap - 0.02:
+        return True, (
+            f"Accepted regularized candidate: generalization gap reduced from "
+            f"{base_gap:.4f} to {cand_gap:.4f} (CV {base_cv:.4f} -> {cand_cv:.4f})."
+        )
+    if cand_cv >= base_cv - 1e-4 and cand_gap < base_gap - 0.01:
+        return True, (
+            f"Accepted candidate: matched CV ({cand_cv:.4f}) with lower "
+            f"generalization gap ({base_gap:.4f} -> {cand_gap:.4f})."
+        )
+    return False, (
+        f"Rejected candidate (CV={cand_cv:.4f}, gap={cand_gap:.4f}) because it did not "
+        f"improve over baseline (CV={base_cv:.4f}, gap={base_gap:.4f}); preserved baseline."
+    )
+
+
 def improve_single_model(
     model_name: str,
     df: pd.DataFrame,
@@ -613,78 +723,43 @@ def improve_single_model(
       class balancing, and tunes higher-capacity hyperparameters via RandomizedSearchCV.
     """
     from sklearn.model_selection import RandomizedSearchCV
+    from app.tools.diagnosis import (
+        prepare_supervised_xy,
+        _safe_cv_splitter,
+        _safe_train_test_split,
+        diagnose_status,
+    )
 
-    df_work = df[features + [target]].copy().dropna(subset=[target])
+    X, y, class_labels, _ = prepare_supervised_xy(df, features, target, problem_type)
+    df_work = X.copy()
+    df_work[target] = y
     notes: List[str] = []
     is_overfitting = "Overfitting" in str(prev_status)
 
-    # 1. Feature Engineering from scratch (Date, Text/High-Card, Outlier Clipping, Non-linear)
-    eng_features = list(features)
     if not is_overfitting:
-        # 1a. Parse date-like object columns into numeric calendar signals
-        obj_cols = [c for c in features if df_work[c].dtype == "object" or str(df_work[c].dtype).startswith("string")]
-        for oc in obj_cols:
-            sample_vals = df_work[oc].dropna().astype(str).head(20)
-            if not sample_vals.empty:
-                parsed = pd.to_datetime(sample_vals, errors="coerce")
-                if parsed.notna().mean() >= 0.7:
-                    full_dt = pd.to_datetime(df_work[oc], errors="coerce")
-                    df_work[f"{oc}_year"] = full_dt.dt.year.fillna(0)
-                    df_work[f"{oc}_month"] = full_dt.dt.month.fillna(0)
-                    df_work[f"{oc}_dow"] = full_dt.dt.dayofweek.fillna(0)
-                    eng_features.extend([f"{oc}_year", f"{oc}_month", f"{oc}_dow"])
-                    notes.append(f"Extracted date features from '{oc}'")
-                    continue
-                # 1b. High-cardinality text/categorical: frequency + string length encoding
-                if df_work[oc].nunique(dropna=True) > 10:
-                    freq_map = df_work[oc].value_counts(normalize=True)
-                    df_work[f"{oc}_freq"] = df_work[oc].map(freq_map).fillna(0.0)
-                    df_work[f"{oc}_len"] = df_work[oc].astype(str).str.len()
-                    eng_features.extend([f"{oc}_freq", f"{oc}_len"])
-                    notes.append(f"Encoded text/high-cardinality '{oc}' (freq + length)")
-
-        # 1c. Outlier Winsorization (1%-99% clipping) + Non-linear squares & interactions
-        num_cols = [c for c in features if pd.api.types.is_numeric_dtype(df_work[c]) and not pd.api.types.is_bool_dtype(df_work[c])]
-        for nc in num_cols:
-            s_num = pd.to_numeric(df_work[nc], errors="coerce")
-            q_low, q_hi = s_num.quantile(0.01), s_num.quantile(0.99)
-            if pd.notna(q_low) and pd.notna(q_hi) and q_hi > q_low:
-                df_work[nc] = s_num.clip(lower=q_low, upper=q_hi)
-        if num_cols:
-            notes.append("Applied 1%-99% quantile outlier clipping on numeric features")
-
-        for nc in num_cols[:3]:
-            sq_name = f"{nc}_sq"
-            df_work[sq_name] = pd.to_numeric(df_work[nc], errors="coerce").fillna(0) ** 2
-            eng_features.append(sq_name)
-        if len(num_cols) >= 2:
-            c1, c2 = num_cols[0], num_cols[1]
-            inter_name = f"{c1}_x_{c2}"
-            ratio_name = f"{c1}_div_{c2}"
-            df_work[inter_name] = pd.to_numeric(df_work[c1], errors="coerce").fillna(0) * pd.to_numeric(df_work[c2], errors="coerce").fillna(0)
-            denom = pd.to_numeric(df_work[c2], errors="coerce").fillna(0).replace(0, np.nan)
-            df_work[ratio_name] = (pd.to_numeric(df_work[c1], errors="coerce").fillna(0) / denom).fillna(0)
-            eng_features.extend([inter_name, ratio_name])
-            notes.append(f"Added non-linear squared & interaction features ({inter_name}, {ratio_name})")
+        notes.append("Embedded leak-free DataLensFeatureEngineer inside Pipeline (dates, freq encoding, 1%-99% clipping, non-linear interactions)")
     else:
-        notes.append("Overfitting detected: skipped extra features & applied strong regularization")
+        notes.append("Overfitting detected: disabled extra features inside Pipeline & applied strong regularization")
 
     # 2. Check class balancing
     use_balanced = False
     if problem_type == "classification":
-        vc = df_work[target].value_counts(normalize=True)
-        if not vc.empty and vc.min() < 0.35:
+        _, vc_counts = np.unique(y, return_counts=True)
+        if len(vc_counts) > 1 and (vc_counts.min() / max(len(y), 1)) < 0.35:
             use_balanced = True
             notes.append("Enabled class_weight='balanced' for imbalanced target")
 
-    # 3. Train baseline
+    # 3. Train baseline on raw features (already uses DataLensFeatureEngineer + prepare_supervised_xy)
     base_res = train_supervised(
         model_name=model_name,
-        df=df_work,
-        features=eng_features,
+        df=df,
+        features=features,
         target=target,
         problem_type=problem_type,
     )
+    base_cv = float(base_res.get("cv_score", -999.0))
+    base_gap = float(base_res.get("generalization_gap", 0.0))
+    base_res["improved"] = False
 
     # 4. Overfitting-aware vs Capacity-boosting hyperparameter grids (laptop-safe n_jobs=1)
     if is_overfitting:
@@ -741,22 +816,25 @@ def improve_single_model(
             "LightGBM Regressor": {"model__n_estimators": [100, 200], "model__num_leaves": [15, 31], "model__learning_rate": [0.05, 0.1]},
         }
 
-    if model_name in param_grids and len(df_work) >= 20:
+    if model_name in param_grids and len(X) >= 20:
         try:
-            X = df_work[eng_features]
-            y = df_work[target]
-            if problem_type == "classification" and y.dtype == "object":
-                from sklearn.preprocessing import LabelEncoder
-                y = LabelEncoder().fit_transform(y.astype(str))
-            preprocessor = build_preprocessor(df_work, eng_features, numeric_scaler="robust")
+            from sklearn.feature_selection import VarianceThreshold
+            fe = DataLensFeatureEngineer(enable_engineering=not is_overfitting)
+            preprocessor = build_dynamic_preprocessor(numeric_scaler="robust")
             est = get_model_instance(model_name, class_weight="balanced" if use_balanced else None)
-            pipe = SklearnPipeline([("preprocessor", preprocessor), ("model", est)])
+            pipe = SklearnPipeline([
+                ("feature_engineer", fe),
+                ("preprocessor", preprocessor),
+                ("var_filter", VarianceThreshold(threshold=0.0)),
+                ("model", est),
+            ])
             scoring = "accuracy" if problem_type == "classification" else "r2"
+            cv_iter = _safe_cv_splitter(y, problem_type, requested_splits=3)
             search = RandomizedSearchCV(
                 pipe,
                 param_distributions=param_grids[model_name],
                 n_iter=8,
-                cv=3,
+                cv=cv_iter,
                 scoring=scoring,
                 n_jobs=1,
                 random_state=42,
@@ -764,38 +842,99 @@ def improve_single_model(
             )
             search.fit(X, y)
             tuned_cv = round(float(search.best_score_), 4)
-            if tuned_cv >= float(base_res.get("cv_score", -999)) or is_overfitting:
+            best_pipe = search.best_estimator_
+            X_tr, X_te, y_tr, y_te = _safe_train_test_split(X, y, problem_type, test_size=0.2, random_state=42)
+            best_pipe.fit(X_tr, y_tr)
+            y_tr_pred = best_pipe.predict(X_tr)
+            y_pred = best_pipe.predict(X_te)
+            if problem_type == "classification":
+                tr_score = float(accuracy_score(y_tr, y_tr_pred))
+                y_prob = best_pipe.predict_proba(X_te) if hasattr(best_pipe, "predict_proba") else None
+                m_dict = evaluate_classification(y_te, y_pred, y_prob)
+                main_s = round(float(m_dict.get("accuracy", tuned_cv)), 4)
+            else:
+                tr_score = float(r2_score(y_tr, y_tr_pred))
+                m_dict = evaluate_regression(y_te, y_pred)
+                main_s = round(float(m_dict.get("r2", tuned_cv)), 4)
+            cand_gap = round(tr_score - tuned_cv, 4)
+
+            accepted, gate_reason = _should_accept_candidate(base_cv, base_gap, tuned_cv, cand_gap, is_overfitting)
+            notes.append(gate_reason)
+            if accepted:
+                best_pipe.fit(X, y)
+                if class_labels is not None:
+                    best_pipe.datalens_class_labels_ = class_labels
                 model_id = str(uuid.uuid4())
                 os.makedirs("models", exist_ok=True)
                 model_path = os.path.join("models", f"{model_id}.pkl")
-                best_pipe = search.best_estimator_
-                # Compute fresh train/holdout score on tuned estimator
-                X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, random_state=42)
-                best_pipe.fit(X_tr, y_tr)
-                y_pred = best_pipe.predict(X_te)
-                if problem_type == "classification":
-                    y_prob = best_pipe.predict_proba(X_te) if hasattr(best_pipe, "predict_proba") else None
-                    m_dict = evaluate_classification(y_te, y_pred, y_prob)
-                    main_s = round(float(m_dict.get("accuracy", tuned_cv)), 4)
-                else:
-                    m_dict = evaluate_regression(y_te, y_pred)
-                    main_s = round(float(m_dict.get("r2", tuned_cv)), 4)
-                # Refit on full data before saving
-                best_pipe.fit(X, y)
                 joblib.dump(best_pipe, model_path)
                 base_res["model_id"] = model_id
                 base_res["path"] = model_path
                 base_res["cv_score"] = tuned_cv
                 base_res["metrics"] = m_dict
                 base_res["main_score"] = main_s
-                base_res["generalization_gap"] = round(abs(main_s - tuned_cv), 4)
-                base_res["status"] = "Good" if tuned_cv >= 0.7 else ("Fair" if tuned_cv >= 0.5 else "Possible Underfitting")
+                base_res["class_labels"] = class_labels
+                base_res["generalization_gap"] = cand_gap
+                base_res["status"] = diagnose_status(tr_score, tuned_cv, problem_type)
+                base_res["improved"] = True
                 notes.append(f"RandomizedSearchCV tuned params {search.best_params_} (CV={tuned_cv:.3f})")
         except Exception as tune_err:
             notes.append(f"Tuning skipped: {str(tune_err)[:80]}")
+    elif len(X) >= 10:
+        try:
+            from sklearn.feature_selection import VarianceThreshold
+            fe = DataLensFeatureEngineer(enable_engineering=not is_overfitting)
+            preprocessor = build_dynamic_preprocessor(numeric_scaler="robust")
+            est = get_model_instance(model_name, class_weight="balanced" if use_balanced else None)
+            pipe = SklearnPipeline([
+                ("feature_engineer", fe),
+                ("preprocessor", preprocessor),
+                ("var_filter", VarianceThreshold(threshold=0.0)),
+                ("model", est),
+            ])
+            scoring = "accuracy" if problem_type == "classification" else "r2"
+            cv_iter = _safe_cv_splitter(y, problem_type, requested_splits=3)
+            cv_scores = cross_val_score(pipe, X, y, cv=cv_iter, scoring=scoring, n_jobs=1)
+            tuned_cv = round(float(np.mean(cv_scores)), 4)
+            X_tr, X_te, y_tr, y_te = _safe_train_test_split(X, y, problem_type, test_size=0.2, random_state=42)
+            pipe.fit(X_tr, y_tr)
+            y_tr_pred = pipe.predict(X_tr)
+            y_pred = pipe.predict(X_te)
+            if problem_type == "classification":
+                tr_score = float(accuracy_score(y_tr, y_tr_pred))
+                y_prob = pipe.predict_proba(X_te) if hasattr(pipe, "predict_proba") else None
+                m_dict = evaluate_classification(y_te, y_pred, y_prob)
+                main_s = round(float(m_dict.get("accuracy", tuned_cv)), 4)
+            else:
+                tr_score = float(r2_score(y_tr, y_tr_pred))
+                m_dict = evaluate_regression(y_te, y_pred)
+                main_s = round(float(m_dict.get("r2", tuned_cv)), 4)
+            cand_gap = round(tr_score - tuned_cv, 4)
+
+            accepted, gate_reason = _should_accept_candidate(base_cv, base_gap, tuned_cv, cand_gap, is_overfitting)
+            notes.append(gate_reason)
+            if accepted:
+                pipe.fit(X, y)
+                if class_labels is not None:
+                    pipe.datalens_class_labels_ = class_labels
+                model_id = str(uuid.uuid4())
+                os.makedirs("models", exist_ok=True)
+                model_path = os.path.join("models", f"{model_id}.pkl")
+                joblib.dump(pipe, model_path)
+                base_res["model_id"] = model_id
+                base_res["path"] = model_path
+                base_res["cv_score"] = tuned_cv
+                base_res["metrics"] = m_dict
+                base_res["main_score"] = main_s
+                base_res["class_labels"] = class_labels
+                base_res["generalization_gap"] = cand_gap
+                base_res["status"] = diagnose_status(tr_score, tuned_cv, problem_type)
+                base_res["improved"] = True
+                notes.append(f"Fitted complete DataLensFeatureEngineer Pipeline for {model_name} (CV={tuned_cv:.3f})")
+        except Exception as pipe_err:
+            notes.append(f"Pipeline fit fallback: {str(pipe_err)[:80]}")
 
     base_res["improvement_notes"] = notes
-    base_res["improved"] = True
     return base_res
 
 
@@ -826,48 +965,14 @@ def ai_interrupt_and_optimize(
         return None
 
     notes: List[str] = ["AI Auto-Architect interrupted to synthesize a Good-Fit high-accuracy pipeline"]
-    eng_features = list(features)
 
-    # 1. Date & high-cardinality text extraction
-    obj_cols = [c for c in features if df_work[c].dtype == "object" or str(df_work[c].dtype).startswith("string")]
-    for oc in obj_cols:
-        sample_vals = df_work[oc].dropna().astype(str).head(20)
-        if not sample_vals.empty:
-            parsed = pd.to_datetime(sample_vals, errors="coerce")
-            if parsed.notna().mean() >= 0.7:
-                full_dt = pd.to_datetime(df_work[oc], errors="coerce")
-                df_work[f"{oc}_year"] = full_dt.dt.year.fillna(0)
-                df_work[f"{oc}_month"] = full_dt.dt.month.fillna(0)
-                df_work[f"{oc}_dow"] = full_dt.dt.dayofweek.fillna(0)
-                eng_features.extend([f"{oc}_year", f"{oc}_month", f"{oc}_dow"])
-                continue
-            if df_work[oc].nunique(dropna=True) > 8:
-                freq_map = df_work[oc].value_counts(normalize=True)
-                df_work[f"{oc}_freq"] = df_work[oc].map(freq_map).fillna(0.0)
-                df_work[f"{oc}_len"] = df_work[oc].astype(str).str.len()
-                eng_features.extend([f"{oc}_freq", f"{oc}_len"])
-
-    # 2. Outlier clipping + PowerTransform-ready numeric interactions
-    num_cols = [c for c in features if pd.api.types.is_numeric_dtype(df_work[c]) and not pd.api.types.is_bool_dtype(df_work[c])]
-    for nc in num_cols:
-        s_num = pd.to_numeric(df_work[nc], errors="coerce")
-        q_low, q_hi = s_num.quantile(0.01), s_num.quantile(0.99)
-        if pd.notna(q_low) and pd.notna(q_hi) and q_hi > q_low:
-            df_work[nc] = s_num.clip(lower=q_low, upper=q_hi)
-
-    if len(num_cols) >= 2:
-        c1, c2 = num_cols[0], num_cols[1]
-        df_work[f"{c1}_x_{c2}"] = pd.to_numeric(df_work[c1], errors="coerce").fillna(0) * pd.to_numeric(df_work[c2], errors="coerce").fillna(0)
-        denom = pd.to_numeric(df_work[c2], errors="coerce").fillna(0).replace(0, np.nan)
-        df_work[f"{c1}_div_{c2}"] = (pd.to_numeric(df_work[c1], errors="coerce").fillna(0) / denom).fillna(0)
-        eng_features.extend([f"{c1}_x_{c2}", f"{c1}_div_{c2}"])
-
-    X = df_work[eng_features]
+    X = df_work[features]
     y = df_work[target]
     if problem_type == "classification":
         y = LabelEncoder().fit_transform(y.astype(str))
 
-    preprocessor = build_preprocessor(df_work, eng_features, numeric_scaler="robust")
+    fe = DataLensFeatureEngineer(enable_engineering=True)
+    preprocessor = build_dynamic_preprocessor(numeric_scaler="robust")
 
     # 3. Build regularized, Good-Fit candidates
     if problem_type == "classification":
@@ -907,6 +1012,7 @@ def ai_interrupt_and_optimize(
     for label, est in candidates:
         try:
             pipe = SklearnPipeline([
+                ("feature_engineer", fe),
                 ("preprocessor", preprocessor),
                 ("power", PowerTransformer(method="yeo-johnson", standardize=False)),
                 ("model", est),
@@ -941,7 +1047,7 @@ def ai_interrupt_and_optimize(
                     "prev_cv_score": round(current_best_cv, 4),
                     "cv_delta": round(cv_s - current_best_cv, 4),
                     "generalization_gap": gap,
-                    "selected_features": eng_features,
+                    "selected_features": features,
                     "improvement_notes": notes + [
                         f"Selected {label} (CV={cv_s:.3f}, Gap={gap:.3f}, Status={status}) with Yeo-Johnson PowerTransform & regularization"
                     ],

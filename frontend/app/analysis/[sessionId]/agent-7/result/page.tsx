@@ -24,6 +24,8 @@ export default function Agent7ResultPage() {
   // Prediction State
   const [featureInputs, setFeatureInputs] = useState<Record<string, string>>({});
   const [predictionResult, setPredictionResult] = useState<any>(null);
+  const [localShap, setLocalShap] = useState<any>(null);
+  const [loadingLocalShap, setLoadingLocalShap] = useState(false);
   const [isPredicting, setIsPredicting] = useState(false);
   const [predictError, setPredictError] = useState('');
 
@@ -34,6 +36,14 @@ export default function Agent7ResultPage() {
   const [batchError, setBatchError] = useState('');
   const [diagTab, setDiagTab] = useState<'primary' | 'secondary'>('primary');
 
+  // What-If Simulator & Error Analysis State
+  const [whatIfValues, setWhatIfValues] = useState<Record<string, number>>({});
+  const [whatIfResult, setWhatIfResult] = useState<any>(null);
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [errorAnalysis, setErrorAnalysis] = useState<any>(null);
+  const [loadingErrorAnalysis, setLoadingErrorAnalysis] = useState(false);
+  const [errorAnalysisMsg, setErrorAnalysisMsg] = useState('');
+
   const [agents, setAgents] = useState(
     mockAgents.map((a, idx) => ({
       ...a,
@@ -43,30 +53,44 @@ export default function Agent7ResultPage() {
 
   useEffect(() => {
     let mounted = true;
-    const loadResult = async () => {
+    const loadResult = async (attempt = 0) => {
       if (!sessionId) return;
       try {
         const res = await analysisApi.getAgent7Result(sessionId);
         if (mounted) {
           setData(res);
-          
-          if (res.features) {
+          setErrorMessage('');
+
+          const inputFeatures: string[] = res.raw_features?.length ? res.raw_features : (res.features || []);
+          if (inputFeatures.length > 0) {
             const initInputs: Record<string, string> = {};
-            res.features.forEach((f: string) => {
+            const initWhatIf: Record<string, number> = {};
+            inputFeatures.forEach((f: string) => {
               if (res.sample_row && res.sample_row[f] !== undefined) {
                 initInputs[f] = String(res.sample_row[f]);
+                if (typeof res.sample_row[f] === 'number' && !isNaN(res.sample_row[f])) {
+                  initWhatIf[f] = Number(res.sample_row[f]);
+                }
               } else {
                 initInputs[f] = '';
               }
             });
             setFeatureInputs(initInputs);
+            setWhatIfValues(initWhatIf);
           }
-          
+
           setLoading(false);
         }
       } catch (err: any) {
+        const msg = err?.message || 'Failed to load model evaluation results.';
+        if (mounted && attempt < 1 && /timed out|network|reach/i.test(msg)) {
+          setTimeout(() => {
+            if (mounted) void loadResult(attempt + 1);
+          }, 1500);
+          return;
+        }
         if (mounted) {
-          setErrorMessage(err.message || 'Failed to load model evaluation results.');
+          setErrorMessage(msg);
           setLoading(false);
         }
       }
@@ -75,43 +99,79 @@ export default function Agent7ResultPage() {
     return () => { mounted = false; };
   }, [sessionId]);
 
-  const handlePredict = async () => {
+  const handleSimulateWhatIf = async () => {
     if (!data?.best_model) return;
-    
-    // Validate inputs
-    for (const f of data.features) {
-      const val = featureInputs[f];
-      if (!val || val.trim() === '') {
-        setPredictError(`Please enter a valid value for ${f}`);
-        return;
-      }
-      
-      // Strict type checking based on sample data
-      if (data.sample_row && typeof data.sample_row[f] === 'number') {
-        if (isNaN(Number(val.trim()))) {
-          setPredictError(`"${val}" is invalid. Please enter a valid number for ${f}.`);
-          return;
-        }
+    const inputFeatures: string[] = data.raw_features?.length ? data.raw_features : (data.features || []);
+    const payload: Record<string, any> = {};
+    for (const f of inputFeatures) {
+      if (f in whatIfValues) {
+        payload[f] = whatIfValues[f];
+      } else {
+        const val = (featureInputs[f] ?? '').trim();
+        payload[f] = val !== '' && !isNaN(Number(val)) ? Number(val) : val;
       }
     }
-    
+    setIsSimulating(true);
+    try {
+      const res = await analysisApi.agent7Predict(sessionId, data.best_model.model_id, payload);
+      setWhatIfResult(res);
+    } catch (err: any) {
+      setPredictError(err?.message || 'What-If simulation failed.');
+    } finally {
+      setIsSimulating(false);
+    }
+  };
+
+  const handleLoadErrorAnalysis = async () => {
+    if (!data?.best_model) return;
+    setLoadingErrorAnalysis(true);
+    setErrorAnalysisMsg('');
+    try {
+      const res = await analysisApi.getAgent7ErrorAnalysis(sessionId, data.best_model.model_id, 15);
+      setErrorAnalysis(res);
+    } catch (err: any) {
+      setErrorAnalysisMsg(err?.message || 'Unable to compute error analysis.');
+    } finally {
+      setLoadingErrorAnalysis(false);
+    }
+  };
+
+  const handlePredict = async () => {
+    if (!data?.best_model) return;
+    const inputFeatures: string[] = data.raw_features?.length ? data.raw_features : (data.features || []);
+
     const payload: Record<string, any> = {};
-    for (const f of data.features) {
-      const val = featureInputs[f].trim();
-      if (!isNaN(Number(val)) && val !== '') {
-        payload[f] = Number(val);
-      } else {
-        payload[f] = val;
+    for (const f of inputFeatures) {
+      const val = (featureInputs[f] ?? '').trim();
+      if (val === '') {
+        payload[f] = null;
+        continue;
       }
+      // Strict type checking based on sample data
+      if (data.sample_row && typeof data.sample_row[f] === 'number' && isNaN(Number(val))) {
+        setPredictError(`"${val}" is invalid. Please enter a valid number for ${f}.`);
+        return;
+      }
+      payload[f] = !isNaN(Number(val)) ? Number(val) : val;
     }
 
     setIsPredicting(true);
     setPredictError('');
     setPredictionResult(null);
+    setLocalShap(null);
 
     try {
       const result = await analysisApi.agent7Predict(sessionId, data.best_model.model_id, payload);
       setPredictionResult(result);
+      setLoadingLocalShap(true);
+      try {
+        const shapRes = await analysisApi.agent7ExplainLocal(sessionId, data.best_model.model_id, payload);
+        setLocalShap(shapRes);
+      } catch (shapErr: any) {
+        setLocalShap({ supported: false, reason: shapErr.message || 'Local SHAP unavailable' });
+      } finally {
+        setLoadingLocalShap(false);
+      }
     } catch (err: any) {
       setPredictError(err.message || 'Prediction failed.');
     } finally {
@@ -146,9 +206,21 @@ export default function Agent7ResultPage() {
               <h1 className="text-2xl font-black bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-purple-600 tracking-tight">MODEL EVALUATION</h1>
               <p className="text-slate-500 text-xs mt-1 font-bold uppercase tracking-wider">Agent 7 Result</p>
             </div>
-            <div className="flex items-center space-x-3">
+            <div className="flex items-center flex-wrap gap-2 sm:gap-3">
+              <a
+                href={`/analysis/${sessionId}/experiments`}
+                className="inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 transition-colors"
+              >
+                Experiments
+              </a>
+              <a
+                href="/benchmarks"
+                className="inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors"
+              >
+                ML Benchmarks
+              </a>
               <LineageHistoryButton sessionId={sessionId} />
-              <div className="flex space-x-3 text-xs font-bold text-slate-400 hidden sm:flex bg-slate-100 px-4 py-2 rounded-full border border-slate-200">
+              <div className="flex space-x-3 text-xs font-bold text-slate-400 hidden md:flex bg-slate-100 px-4 py-2 rounded-full border border-slate-200">
                 <span className="text-slate-600">A1 ✓</span><span>→</span>
                 <span className="text-slate-600">A2 ✓</span><span>→</span>
                 <span className="text-slate-600">A3 ✓</span><span>→</span>
@@ -555,6 +627,58 @@ export default function Agent7ResultPage() {
                   </div>
                 )}
 
+                {/* LOCAL SHAP PREDICTION EXPLANATION */}
+                {(loadingLocalShap || localShap) && (
+                  <div className="bg-white rounded-[2rem] border border-purple-200 shadow-[0_4px_20px_rgb(0,0,0,0.03)] p-6">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-base font-black text-purple-950 tracking-tight flex items-center gap-2">
+                        <span>🔍</span> Local SHAP Prediction Explanation
+                      </h3>
+                      {localShap?.supported && (
+                        <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+                          {localShap.explainer}{localShap.explained_class ? ` · Class: ${localShap.explained_class}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    {loadingLocalShap ? (
+                      <p className="text-xs text-slate-500">Computing local SHAP feature contributions...</p>
+                    ) : localShap?.supported === false ? (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                        {localShap.reason || 'Local SHAP is not supported for this model.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <p className="text-xs text-slate-600 mb-2">
+                          Positive values (emerald) push the prediction higher; negative values (rose) push it lower.
+                        </p>
+                        {(localShap?.contributions || []).slice(0, 10).map((c: any) => {
+                          const isPos = c.direction === 'positive' || c.shap_value >= 0;
+                          const maxAbs = Math.max(...(localShap?.contributions || []).map((x: any) => Math.abs(x.shap_value)), 1e-6);
+                          const widthPct = Math.min(100, (Math.abs(c.shap_value) / maxAbs) * 100);
+                          return (
+                            <div key={c.feature} className="space-y-1">
+                              <div className="flex justify-between text-xs">
+                                <span className="font-semibold text-slate-800">
+                                  {c.feature} <span className="text-slate-400 font-mono">(= {c.transformed_value})</span>
+                                </span>
+                                <span className={`font-mono font-bold ${isPos ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                  {isPos ? '+' : ''}{Number(c.shap_value).toFixed(4)}
+                                </span>
+                              </div>
+                              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${isPos ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                                  style={{ width: `${widthPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* COMPARISON TABLE */}
                 <div className="bg-white rounded-[2rem] border border-slate-100 shadow-[0_4px_20px_rgb(0,0,0,0.03)] overflow-hidden">
                   <div className="px-8 py-6 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
@@ -703,7 +827,7 @@ export default function Agent7ResultPage() {
                     </p>
                     
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6 mb-12 relative z-10">
-                      {data.features.map((feature: string) => {
+                      {(data.raw_features?.length ? data.raw_features : data.features).map((feature: string) => {
                         const rawVal = featureInputs[feature] || '';
                         const isNumericInput = rawVal !== '' && !isNaN(Number(rawVal));
                         return (
@@ -953,7 +1077,175 @@ export default function Agent7ResultPage() {
                     )}
                   </div>
                 </div>
-                
+
+                {/* WHAT-IF / SCENARIO SIMULATOR */}
+                {data?.best_model && Object.keys(whatIfValues).length > 0 && (
+                  <div className="bg-white rounded-[2rem] border border-slate-200 shadow-sm p-8 sm:p-10 space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                      <div>
+                        <h3 className="text-xl font-black text-slate-900 tracking-tight">What-If Scenario Simulator</h3>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Adjust numeric features with sliders and compare the simulated prediction against your baseline.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSimulateWhatIf}
+                        disabled={isSimulating}
+                        className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
+                      >
+                        {isSimulating ? 'Simulating...' : 'Simulate Scenario'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      {Object.entries(whatIfValues).slice(0, 4).map(([feat, val]) => {
+                        const baseNum = Number(data?.sample_row?.[feat] ?? val);
+                        const span = Math.max(Math.abs(baseNum) * 0.5, 10);
+                        const minV = Number((baseNum - span).toFixed(2));
+                        const maxV = Number((baseNum + span).toFixed(2));
+                        return (
+                          <div key={feat} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-mono font-bold text-slate-800">{feat}</span>
+                              <span className="font-mono font-black text-indigo-700">{val}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={minV}
+                              max={maxV}
+                              step={span > 50 ? 1 : 0.1}
+                              value={val}
+                              onChange={(e) => setWhatIfValues((prev) => ({ ...prev, [feat]: Number(e.target.value) }))}
+                              className="w-full accent-indigo-600"
+                            />
+                            <div className="flex justify-between text-[10px] font-mono text-slate-400">
+                              <span>{minV}</span>
+                              <span>Base: {baseNum}</span>
+                              <span>{maxV}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {whatIfResult && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                        <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70">
+                          <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Baseline Prediction</div>
+                          <div className="text-lg font-black text-slate-800 mt-1">
+                            {predictionResult ? String(predictionResult.prediction) : 'Run single prediction above'}
+                          </div>
+                          {predictionResult?.probability !== undefined && (
+                            <div className="text-xs font-mono text-slate-500 mt-0.5">
+                              Confidence: {(Number(predictionResult.probability) * 100).toFixed(1)}%
+                            </div>
+                          )}
+                        </div>
+                        <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/60">
+                          <div className="text-[10px] font-black uppercase tracking-wider text-indigo-600">Simulated Scenario</div>
+                          <div className="text-lg font-black text-indigo-950 mt-1">{String(whatIfResult.prediction)}</div>
+                          {whatIfResult?.probability !== undefined && (
+                            <div className="text-xs font-mono text-indigo-700 mt-0.5">
+                              Confidence: {(Number(whatIfResult.probability) * 100).toFixed(1)}%
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ERROR ANALYSIS / WORST-PREDICTIONS INSPECTOR */}
+                {data?.best_model && data?.problem_type !== 'clustering' && (
+                  <div className="bg-white rounded-[2rem] border border-slate-200 shadow-sm p-8 sm:p-10 space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                      <div>
+                        <h3 className="text-xl font-black text-slate-900 tracking-tight">Error Analysis Inspector</h3>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Inspect the exact rows where your model made the biggest mistakes to diagnose bad labels or edge cases.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleLoadErrorAnalysis}
+                        disabled={loadingErrorAnalysis}
+                        className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
+                      >
+                        {loadingErrorAnalysis ? 'Analyzing...' : 'Inspect Worst Errors'}
+                      </button>
+                    </div>
+
+                    {errorAnalysisMsg && (
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{errorAnalysisMsg}</div>
+                    )}
+
+                    {errorAnalysis && (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                            <div className="text-slate-400 font-bold uppercase text-[10px]">Evaluated Rows</div>
+                            <div className="text-base font-black text-slate-900 mt-0.5">{errorAnalysis.total_evaluated}</div>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                            <div className="text-amber-700 font-bold uppercase text-[10px]">
+                              {errorAnalysis.problem_type === 'classification' ? 'Misclassified' : 'Rows Ranked'}
+                            </div>
+                            <div className="text-base font-black text-amber-900 mt-0.5">{errorAnalysis.total_errors}</div>
+                          </div>
+                          {errorAnalysis.error_rate !== null && errorAnalysis.error_rate !== undefined && (
+                            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200">
+                              <div className="text-red-700 font-bold uppercase text-[10px]">Error Rate</div>
+                              <div className="text-base font-black text-red-900 mt-0.5">{(Number(errorAnalysis.error_rate) * 100).toFixed(1)}%</div>
+                            </div>
+                          )}
+                        </div>
+
+                        {errorAnalysis.items?.length > 0 ? (
+                          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                                <tr>
+                                  <th className="px-3 py-2.5">Row</th>
+                                  <th className="px-3 py-2.5">Actual</th>
+                                  <th className="px-3 py-2.5">Predicted</th>
+                                  <th className="px-3 py-2.5">
+                                    {errorAnalysis.problem_type === 'classification' ? 'Confidence' : 'Abs Error'}
+                                  </th>
+                                  {(errorAnalysis.raw_features || []).slice(0, 4).map((rf: string) => (
+                                    <th key={rf} className="px-3 py-2.5 font-mono">{rf}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {errorAnalysis.items.map((item: any, i: number) => (
+                                  <tr key={i} className="hover:bg-slate-50">
+                                    <td className="px-3 py-2.5 font-mono text-slate-500">#{item.row_index}</td>
+                                    <td className="px-3 py-2.5 font-bold text-emerald-700">{String(item.actual)}</td>
+                                    <td className="px-3 py-2.5 font-bold text-red-700">{String(item.predicted)}</td>
+                                    <td className="px-3 py-2.5 font-mono">
+                                      {errorAnalysis.problem_type === 'classification'
+                                        ? (item.confidence !== null && item.confidence !== undefined ? `${(item.confidence * 100).toFixed(1)}%` : '-')
+                                        : item.abs_error}
+                                    </td>
+                                    {(errorAnalysis.raw_features || []).slice(0, 4).map((rf: string) => (
+                                      <td key={rf} className="px-3 py-2.5 font-mono text-slate-600">{String(item.features?.[rf] ?? '-')}</td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                            No misclassified rows found on the evaluated sample!
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* BOTTOM NAVIGATION */}
                 <div className="flex justify-between items-center pt-8 border-t border-slate-200 mt-14 pb-12">
                   <button 
@@ -977,7 +1269,7 @@ export default function Agent7ResultPage() {
           {/* RIGHT PANEL - hidden on small screens */}
           <div className="hidden lg:block lg:col-span-1">
             <div className="sticky top-28 bg-white/50 backdrop-blur-xl rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden p-1">
-              <AgentDetailPanel agent={agents[6]} events={mockEvents} />
+              <AgentDetailPanel agent={agents[6]} events={[]} sessionId={sessionId} />
             </div>
           </div>
         </div>

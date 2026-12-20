@@ -94,3 +94,25 @@ class DatabaseConnection(Base):
     status = Column(String, default="connected")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class ExperimentRun(Base):
+    __tablename__ = "experiment_runs"
+
+    id = Column(String, primary_key=True, index=True, default=lambda: str(uuid.uuid4()))
+    session_id = Column(String, ForeignKey("analysis_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    dataset_version_id = Column(String, nullable=True)
+    dataset_hash = Column(String, nullable=True)
+    model_name = Column(String, nullable=False, index=True)
+    problem_type = Column(String, nullable=False)
+    feature_columns_json = Column(String, nullable=True)
+    target_column = Column(String, nullable=True)
+    hyperparameters_json = Column(String, nullable=True)
+    preprocessing_config_json = Column(String, nullable=True)
+    cv_metrics_json = Column(String, nullable=True)
+    holdout_metrics_json = Column(String, nullable=True)
+    training_duration_sec = Column(Float, nullable=True)
+    artifact_path = Column(String, nullable=True)
+    artifact_hash = Column(String, nullable=True)
+    status = Column(String, default="completed")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

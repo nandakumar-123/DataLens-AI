@@ -61,6 +61,91 @@ interface ProviderMeta {
   icon: typeof Database;
 }
 
+const CONNECTION_GUIDES: Record<DbProviderType, { steps: string[]; queryExample: string }> = {
+  mysql: {
+    steps: [
+      'Ensure MySQL allows TCP connections on port 3306 (also compatible with PlanetScale & TiDB).',
+      'Use a read-only user with SELECT privilege on the target schema.',
+      'Enable TLS/SSL when connecting to remote or cloud-hosted MySQL servers.',
+    ],
+    queryExample: 'SELECT * FROM orders LIMIT 25',
+  },
+  mariadb: {
+    steps: [
+      'Connect via TCP on default port 3306 with a read-only MariaDB account.',
+      'Provide a Database Name or leave blank to browse accessible databases.',
+    ],
+    queryExample: 'SELECT * FROM items LIMIT 25',
+  },
+  postgresql: {
+    steps: [
+      'Works with PostgreSQL, CockroachDB, TimescaleDB, Railway & Render Postgres.',
+      'Paste a full postgresql:// URI or enter Host/Port (5432), Username, and Password.',
+      'Choose sslmode=require or verify-full for cloud databases.',
+    ],
+    queryExample: 'SELECT * FROM public.users LIMIT 25',
+  },
+  supabase: {
+    steps: [
+      'Open Supabase Dashboard -> Connect -> Session/Direct Postgres URI.',
+      'Paste the URI (SSL is enforced automatically with sslmode=require).',
+      'Use the postgres database or specify your target schema after connecting.',
+    ],
+    queryExample: 'SELECT * FROM public.users LIMIT 25',
+  },
+  neon: {
+    steps: [
+      'Copy your Neon Connection String from the Neon Console (keep ?sslmode=require).',
+      'Paste it under Connection URI; pooled and direct endpoints are both supported.',
+    ],
+    queryExample: 'SELECT * FROM public.events LIMIT 25',
+  },
+  sqlite: {
+    steps: [
+      'Upload a local .db / .sqlite / .sqlite3 file directly or enter its full disk path.',
+      'Opened strictly in read-only URI mode (?mode=ro) so source data is never altered.',
+    ],
+    queryExample: 'SELECT * FROM customers LIMIT 25',
+  },
+  duckdb: {
+    steps: [
+      'Upload a .duckdb file, enter its path, or check In-Memory (:memory:) to test.',
+      'File databases open strictly in read-only mode with external access disabled.',
+    ],
+    queryExample: 'SELECT * FROM events LIMIT 25',
+  },
+  mssql: {
+    steps: [
+      'Use port 1433 with SQL Authentication (user/password) or Windows Integrated Auth.',
+      'For encrypted cloud SQL Server connections, install Microsoft ODBC Driver 18 for SQL Server.',
+      'Use SELECT TOP 25 * instead of LIMIT in the Read-Only Query Runner.',
+    ],
+    queryExample: 'SELECT TOP 25 * FROM dbo.Invoices',
+  },
+  mongodb: {
+    steps: [
+      'For Atlas clusters, select Connection URI and paste your mongodb+srv:// string.',
+      'For local auth users defined in admin, append ?authSource=admin to the URI.',
+      'In Read-Only Query Runner, pass JSON: {"collection": "name", "filter": {}}.',
+    ],
+    queryExample: '{"collection": "users", "filter": {}}',
+  },
+  redis: {
+    steps: [
+      'Default port is 6379; leave Password blank if local Redis has no auth.',
+      'Choose DB index 0–15 and use read-only commands (SCAN, GET, HGETALL).',
+    ],
+    queryExample: 'SCAN *',
+  },
+  clickhouse: {
+    steps: [
+      'Uses ClickHouse HTTP interface: port 8123 (HTTP) or 8443 (HTTPS with TLS checked).',
+      'Default username is "default"; all queries execute with readonly=1.',
+    ],
+    queryExample: 'SELECT * FROM events LIMIT 25',
+  },
+};
+
 const PROVIDERS: ProviderMeta[] = [
   {
     id: 'mysql',
@@ -1124,12 +1209,32 @@ export function DatabaseConnectorModal({
                   <input
                     type="checkbox"
                     checked={useSsl}
-                    onChange={(e) => setUseSsl(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setUseSsl(checked);
+                      if (selectedProvider === 'clickhouse') {
+                        if (checked && port === '8123') setPort('8443');
+                        if (!checked && port === '8443') setPort('8123');
+                      }
+                    }}
                     className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
                   />
-                  <span>Enable TLS/SSL secure transport</span>
+                  <span>
+                    Enable TLS/SSL secure transport
+                    {selectedProvider === 'clickhouse' ? ' (auto-switches port 8123 ↔ 8443)' : ''}
+                  </span>
                 </label>
               )}
+
+              {/* Provider-Specific Connection Guide */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+                <div className="font-bold text-slate-900">How to Connect — {currentMeta.name}</div>
+                <ul className="list-disc list-inside space-y-1 text-slate-600">
+                  {CONNECTION_GUIDES[selectedProvider].steps.map((tip) => (
+                    <li key={tip}>{tip}</li>
+                  ))}
+                </ul>
+              </div>
 
               <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-100 flex items-start gap-2.5 text-xs text-indigo-900">
                 <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
@@ -1379,12 +1484,44 @@ export function DatabaseConnectorModal({
                     rows={2}
                     value={readonlyQuery}
                     onChange={(e) => setReadonlyQuery(e.target.value)}
-                    placeholder={`SELECT * FROM ${previewTargetTable} LIMIT 25`}
+                    placeholder={
+                      selectedProvider
+                        ? CONNECTION_GUIDES[selectedProvider].queryExample
+                        : `SELECT * FROM ${previewTargetTable} LIMIT 25`
+                    }
                     className="w-full px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   {queryResult && (
-                    <div className="text-xs text-emerald-700 font-medium">
-                      Query returned {queryResult.returned_rows} rows ({queryResult.columns.join(', ')}).
+                    <div className="space-y-2">
+                      <div className="text-xs text-emerald-700 font-medium">
+                        Query returned {queryResult.returned_rows} row(s) ({queryResult.columns.join(', ')}).
+                      </div>
+                      {queryResult.rows.length > 0 && (
+                        <div className="overflow-x-auto max-h-48 border border-gray-200 rounded-lg bg-white">
+                          <table className="min-w-full divide-y divide-gray-200 text-xs">
+                            <thead className="bg-gray-50 sticky top-0">
+                              <tr>
+                                {queryResult.columns.map((col) => (
+                                  <th key={col} className="px-2.5 py-1.5 text-left font-semibold text-gray-700 whitespace-nowrap">
+                                    {col}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                              {queryResult.rows.slice(0, 25).map((row, idx) => (
+                                <tr key={idx}>
+                                  {queryResult.columns.map((col) => (
+                                    <td key={col} className="px-2.5 py-1.5 text-gray-600 whitespace-nowrap max-w-[180px] truncate">
+                                      {row[col] === null || row[col] === undefined ? 'null' : String(row[col])}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1548,6 +1685,32 @@ export function DatabaseConnectorModal({
                           <p className="text-[11px] text-slate-600 font-medium">
                             Returned {nlSqlResult.returned_rows} row(s) across {nlSqlResult.columns.length} column(s).
                           </p>
+                          {nlSqlResult.rows.length > 0 && (
+                            <div className="overflow-x-auto max-h-48 border border-indigo-100 rounded-lg bg-white">
+                              <table className="min-w-full divide-y divide-gray-200 text-xs">
+                                <thead className="bg-gray-50 sticky top-0">
+                                  <tr>
+                                    {nlSqlResult.columns.map((col) => (
+                                      <th key={col} className="px-2.5 py-1.5 text-left font-semibold text-gray-700 whitespace-nowrap">
+                                        {col}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  {nlSqlResult.rows.slice(0, 25).map((row, idx) => (
+                                    <tr key={idx}>
+                                      {nlSqlResult.columns.map((col) => (
+                                        <td key={col} className="px-2.5 py-1.5 text-gray-600 whitespace-nowrap max-w-[180px] truncate">
+                                          {row[col] === null || row[col] === undefined ? 'null' : String(row[col])}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

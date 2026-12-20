@@ -1,6 +1,8 @@
 from typing import Any, Dict, List, Optional
 import os
-from urllib.parse import urlparse, unquote
+import ssl
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse, unquote
 
 from app.config.config import settings
 from app.mcp.adapters.base import BaseDatabaseAdapter, serialize_scalar, write_rows_via_polars
@@ -32,7 +34,7 @@ class MySQLAdapter(BaseDatabaseAdapter):
 
         host = validate_safe_host(cfg["host"])
         port = int(cfg.get("port") or 3306)
-        ssl_cfg = {"ssl": {}} if cfg.get("use_ssl") else None
+        ssl_cfg = ssl.create_default_context() if cfg.get("use_ssl") else None
         conn = pymysql.connect(
             host=host,
             port=port,
@@ -268,8 +270,11 @@ class PostgresAdapter(BaseDatabaseAdapter):
             db_from_uri = parsed.path.lstrip("/")
             if db_from_uri and not norm.get("database"):
                 norm["database"] = db_from_uri
-            if "sslmode=require" in uri.lower():
-                norm["sslmode"] = "require"
+            query_params = {k.lower(): v for k, v in parse_qs(parsed.query).items()}
+            if "sslmode" in query_params and query_params["sslmode"]:
+                mode_val = query_params["sslmode"][0].strip().lower()
+                if mode_val in {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}:
+                    norm["sslmode"] = mode_val
         return norm
 
     def _open(self, cfg: Dict[str, Any], database_override: Optional[str] = None):
@@ -506,7 +511,7 @@ class SQLiteAdapter(BaseDatabaseAdapter):
             self.file_path = validate_local_db_path(raw_path, allow_memory=False)
             if "?" in self.file_path or "#" in self.file_path:
                 raise ValueError("Invalid characters in SQLite file path.")
-            uri_path = f"file:{self.file_path}?mode=ro"
+            uri_path = f"{Path(self.file_path).as_uri()}?mode=ro"
             self.conn = sqlite3.connect(uri_path, uri=True, timeout=5.0, check_same_thread=False)
             _allowed_actions = {
                 sqlite3.SQLITE_SELECT,
@@ -804,8 +809,19 @@ class MSSQLAdapter(BaseDatabaseAdapter):
         port = int(cfg.get("port") or 1433)
         dbname = database_override or cfg.get("database") or "master"
         auth_mode = (cfg.get("auth_mode") or "sql").lower()
-        drivers = [d for d in pyodbc.drivers() if "SQL Server" in d]
-        driver = drivers[0] if drivers else "ODBC Driver 18 for SQL Server"
+        sql_drivers = [d for d in pyodbc.drivers() if "SQL Server" in d]
+        if not sql_drivers:
+            raise RuntimeError(
+                "No SQL Server ODBC driver is installed on this machine. Install 'ODBC Driver 18 for SQL Server' from Microsoft and retry."
+            )
+        sql_drivers.sort(
+            key=lambda d: (
+                0 if "ODBC Driver 18" in d else 1 if "ODBC Driver 17" in d else 2 if "ODBC Driver" in d else 3,
+                d,
+            )
+        )
+        driver = sql_drivers[0]
+        is_modern_odbc = "ODBC Driver" in driver
 
         def _clean_odbc(val: str, field: str) -> str:
             if any(ch in val for ch in (";", "{", "}", "\r", "\n", "\x00")):
@@ -818,10 +834,15 @@ class MSSQLAdapter(BaseDatabaseAdapter):
             f"DRIVER={{{driver}}}",
             f"SERVER={safe_host},{port}",
             f"DATABASE={safe_db}",
-            "TrustServerCertificate=yes",
         ]
-        if cfg.get("use_ssl"):
-            parts.append("Encrypt=yes")
+        if is_modern_odbc:
+            parts.append("TrustServerCertificate=yes")
+            if cfg.get("use_ssl"):
+                parts.append("Encrypt=yes")
+        elif cfg.get("use_ssl"):
+            raise RuntimeError(
+                f"Installed driver '{driver}' is legacy and does not support TLS Encrypt=yes. Install 'ODBC Driver 18 for SQL Server' for encrypted SQL Server connections."
+            )
         if auth_mode == "windows":
             parts.append("Trusted_Connection=yes")
         else:

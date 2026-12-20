@@ -717,7 +717,7 @@ export default function Agent8Page() {
           {/* RIGHT PANEL */}
           <div className="lg:col-span-1 mt-8 lg:mt-0">
             <div className="sticky top-28 bg-white/50 backdrop-blur-xl rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden p-1">
-              <AgentDetailPanel agent={agents[7]} events={mockEvents} />
+              <AgentDetailPanel agent={agents[7]} events={[]} sessionId={sessionId} />
             </div>
           </div>
 

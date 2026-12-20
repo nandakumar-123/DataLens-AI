@@ -14,6 +14,8 @@ from app.api.deps import get_authorized_session
 from app.tools.profiling import sanitize_for_json
 from app.tools.quality import analyze_quality, apply_cleaning, preview_cleaning
 from app.tools.audit import record_audit_event, record_dataset_version
+from app.tools.data_loader import load_dataframe
+from app.tools.security import safe_internal_error
 from app.agents.cleaning_agent import recommend_cleaning
 from app.config.config import settings
 
@@ -45,7 +47,7 @@ async def analyze_quality_endpoint(
         state = json.loads(session.agent2_state_json) if session.agent2_state_json else {}
         current_path = state.get("current_path", session.combined_dataset_path)
 
-        df = await asyncio.to_thread(pd.read_csv, current_path, low_memory=False)
+        df = await asyncio.to_thread(load_dataframe, current_path)
         quality_report = await asyncio.to_thread(analyze_quality, df)
         recommendations = await recommend_cleaning(quality_report)
 
@@ -73,7 +75,7 @@ async def analyze_quality_endpoint(
     except Exception as e:
         session.status = "agent_2_error"
         db.commit()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(e, "Data quality analysis failed")
 
 
 @router.post("/{session_id}/agent-2/preview-clean")
@@ -89,7 +91,7 @@ async def preview_cleaning_endpoint(
     cleaning_dict = decisions.model_dump() if hasattr(decisions, "model_dump") else decisions.dict()
 
     def _run_preview():
-        df = pd.read_csv(current_path, low_memory=False)
+        df = load_dataframe(current_path)
         return sanitize_for_json(preview_cleaning(df, cleaning_dict))
 
     return await asyncio.to_thread(_run_preview)
@@ -114,7 +116,7 @@ async def apply_cleaning_endpoint(
         new_path = os.path.join(settings.UPLOAD_DIR, f"cleaned_{uuid.uuid4().hex}.csv")
 
         def _do_clean():
-            df = pd.read_csv(current_path, low_memory=False)
+            df = load_dataframe(current_path)
             cleaned_df = apply_cleaning(df, cleaning_dict)
             cleaned_df.to_csv(new_path, index=False)
             return analyze_quality(cleaned_df)
@@ -164,7 +166,7 @@ async def apply_cleaning_endpoint(
             "history": history,
         })
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(e, "Data cleaning failed")
 
 
 @router.get("/{session_id}/agent-2/result")
@@ -233,7 +235,7 @@ async def undo_last_cleaning(
         raise HTTPException(status_code=404, detail="Previous dataset version file not found.")
 
     state = json.loads(session.agent2_state_json) if session.agent2_state_json else {}
-    df_prev = pd.read_csv(previous.file_path, low_memory=False)
+    df_prev = load_dataframe(previous.file_path)
     prev_report = analyze_quality(df_prev)
 
     state["current_path"] = previous.file_path
@@ -421,3 +423,76 @@ async def export_reproducible_recipe(
         "recipe_json": recipe,
         "python_script": "\n".join(py_lines),
     })
+
+
+class SlaRulesRequest(BaseModel):
+    min_rows: int = 10
+    max_missing_pct: float = 5.0
+    max_duplicate_pct: float = 5.0
+    non_negative_columns: list[str] = []
+
+
+@router.post("/{session_id}/agent-2/sla-check")
+async def agent2_sla_check(
+    session_id: str,
+    payload: SlaRulesRequest,
+    session: AnalysisSession = Depends(get_authorized_session),
+    db: Session = Depends(get_db),
+):
+    """Evaluates user-defined Data Quality SLA pass/fail rules on the active dataset."""
+    state = json.loads(session.agent2_state_json) if session.agent2_state_json else {}
+    current_path = state.get("current_path", session.combined_dataset_path)
+    if not current_path or not os.path.exists(current_path):
+        raise HTTPException(status_code=404, detail="Dataset file not found.")
+
+    def _check():
+        df = load_dataframe(current_path)
+        rules = []
+        n_rows = int(len(df))
+        n_cells = int(df.size) if df.size else 1
+        missing_pct = round((float(df.isna().sum().sum()) / n_cells) * 100.0, 2) if n_rows > 0 else 100.0
+        dup_pct = round((float(df.duplicated().sum()) / max(n_rows, 1)) * 100.0, 2) if n_rows > 0 else 0.0
+
+        rules.append({
+            "rule": "Minimum rows",
+            "threshold": f">= {payload.min_rows}",
+            "actual": n_rows,
+            "passed": n_rows >= payload.min_rows,
+        })
+        rules.append({
+            "rule": "Maximum missing cells (%)",
+            "threshold": f"<= {payload.max_missing_pct}%",
+            "actual": f"{missing_pct}%",
+            "passed": missing_pct <= payload.max_missing_pct,
+        })
+        rules.append({
+            "rule": "Maximum duplicate rows (%)",
+            "threshold": f"<= {payload.max_duplicate_pct}%",
+            "actual": f"{dup_pct}%",
+            "passed": dup_pct <= payload.max_duplicate_pct,
+        })
+
+        for col in payload.non_negative_columns:
+            if col in df.columns:
+                num_s = pd.to_numeric(df[col], errors="coerce").dropna()
+                neg_cnt = int((num_s < 0).sum())
+                rules.append({
+                    "rule": f"Non-negative: {col}",
+                    "threshold": "0 negative values",
+                    "actual": f"{neg_cnt} negative",
+                    "passed": neg_cnt == 0,
+                })
+
+        all_passed = all(r["passed"] for r in rules)
+        return {"passed": all_passed, "total_rows": n_rows, "rules": rules}
+
+    report = await asyncio.to_thread(_check)
+    state["sla_report"] = report
+    session.agent2_state_json = json.dumps(sanitize_for_json(state))
+    db.commit()
+
+    record_audit_event(
+        db, session_id, "agent-2", "sla_check_completed", "completed" if report["passed"] else "warning",
+        details={"passed": report["passed"], "rules_count": len(report["rules"])},
+    )
+    return sanitize_for_json(report)

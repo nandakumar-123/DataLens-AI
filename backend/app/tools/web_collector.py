@@ -1,11 +1,14 @@
 import io
 import re
 from typing import Any, Dict, List, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urljoin, urlparse
 import httpx
 import pandas as pd
 
 from app.mcp.security import validate_safe_host
+
+MAX_WEB_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MB safety cap
+MAX_WEB_REDIRECTS = 5
 
 _HEADERS = {"User-Agent": "DataLensAI-WebCollector/1.0 (+https://github.com/nandakumar-123/DataLens-AI)"}
 
@@ -33,14 +36,45 @@ def _clean_col(col: Any) -> str:
 
 
 def _fetch_safe_get(url: str, params: Dict[str, Any] | None = None, timeout: float = 12.0) -> httpx.Response:
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Only valid HTTP/HTTPS URLs are permitted.")
-    validate_safe_host(parsed.hostname)
-    with httpx.Client(timeout=timeout, headers=_HEADERS, follow_redirects=True) as client:
-        resp = client.get(url, params=params)
-        resp.raise_for_status()
-        return resp
+    """Fetches an external HTTP/HTTPS resource with per-hop SSRF validation and bounded body size."""
+    current_url = url
+    current_params = params
+    with httpx.Client(timeout=timeout, headers=_HEADERS, follow_redirects=False) as client:
+        for _ in range(MAX_WEB_REDIRECTS + 1):
+            parsed = urlparse(current_url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                raise ValueError("Only valid HTTP/HTTPS URLs are permitted.")
+            validate_safe_host(parsed.hostname, allow_private=False)
+
+            with client.stream("GET", current_url, params=current_params) as resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    location = resp.headers.get("location")
+                    if not location:
+                        raise ValueError("Redirect response missing Location header.")
+                    next_url = urljoin(current_url, location)
+                    next_parsed = urlparse(next_url)
+                    if next_parsed.scheme not in ("http", "https") or not next_parsed.hostname:
+                        raise ValueError("Redirect target must use HTTP/HTTPS.")
+                    validate_safe_host(next_parsed.hostname, allow_private=False)
+                    current_url = next_url
+                    current_params = None
+                    continue
+
+                resp.raise_for_status()
+                chunks: List[bytes] = []
+                total = 0
+                for chunk in resp.iter_bytes(chunk_size=65536):
+                    total += len(chunk)
+                    if total > MAX_WEB_RESPONSE_BYTES:
+                        raise ValueError("Remote response exceeded maximum allowed size (5 MB).")
+                    chunks.append(chunk)
+                return httpx.Response(
+                    status_code=resp.status_code,
+                    headers=resp.headers,
+                    content=b"".join(chunks),
+                    request=resp.request,
+                )
+    raise ValueError("Too many HTTP redirects while fetching remote resource.")
 
 
 def _search_wikipedia_tables(topic: str, limit_pages: int = 3) -> List[Tuple[str, str, pd.DataFrame]]:
@@ -62,7 +96,7 @@ def _search_wikipedia_tables(topic: str, limit_pages: int = 3) -> List[Tuple[str
         title = hit.get("title")
         if not title:
             continue
-        page_url = f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}"
+        page_url = f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'), safe='()')}"
         try:
             html_resp = _fetch_safe_get(page_url, timeout=12.0)
             tables = pd.read_html(io.StringIO(html_resp.text))

@@ -1,5 +1,7 @@
 import asyncio
+from collections import deque
 from contextlib import asynccontextmanager
+import time
 import anyio.to_thread
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +22,51 @@ ensure_schema_migrations()
 # Bounded semaphore protecting laptop/server RAM during simultaneous heavy CPU endpoints
 _HEAVY_OP_SEM = asyncio.Semaphore(24)
 _HEAVY_PATH_SUFFIXES = ("/agent-7/train", "/agent-7/predict-batch", "/agent-4/analyze", "/datasets/upload", "/import")
+
+# Lightweight in-memory sliding-window per-IP rate limiter (bounded keys to avoid RAM growth)
+_RATE_WINDOW_SEC = 60.0
+_RATE_LIMIT_SENSITIVE = 60
+_RATE_LIMIT_GENERAL = 300
+_SENSITIVE_PATH_MARKERS = (
+    "/datasets/upload",
+    "/datasets/collect-web",
+    "/connectors/upload-sqlite",
+    "/agent-7/train",
+    "/agent-7/improve",
+    "/agent-7/predict-batch",
+    "/agent-8/notebook-run",
+    "/agent-8/notebook-chat",
+    "/agent-8/chat",
+    "/agent-4/analyze",
+    "/agent-4/ask",
+    "/nl-sql",
+    "/query",
+)
+_RATE_BUCKETS: dict[str, deque[float]] = {}
+_RATE_MAX_KEYS = 2048
+
+
+def _check_rate_limit(client_ip: str, path: str) -> int:
+    """Returns 0 if allowed, or retry-after seconds if the sliding-window limit is exceeded."""
+    is_sensitive = any(m in path for m in _SENSITIVE_PATH_MARKERS)
+    limit = _RATE_LIMIT_SENSITIVE if is_sensitive else _RATE_LIMIT_GENERAL
+    bucket_key = f"{client_ip}:{'s' if is_sensitive else 'g'}"
+    now = time.monotonic()
+    cutoff = now - _RATE_WINDOW_SEC
+    if len(_RATE_BUCKETS) > _RATE_MAX_KEYS:
+        stale_keys = [k for k, dq in _RATE_BUCKETS.items() if not dq or dq[-1] < cutoff]
+        for k in stale_keys:
+            _RATE_BUCKETS.pop(k, None)
+        if len(_RATE_BUCKETS) > _RATE_MAX_KEYS:
+            _RATE_BUCKETS.clear()
+    dq = _RATE_BUCKETS.setdefault(bucket_key, deque())
+    while dq and dq[0] < cutoff:
+        dq.popleft()
+    if len(dq) >= limit:
+        retry_after = max(1, int(_RATE_WINDOW_SEC - (now - dq[0])) + 1)
+        return retry_after
+    dq.append(now)
+    return 0
 
 
 @asynccontextmanager
@@ -60,14 +107,33 @@ async def _overload_and_heavy_op_guard(request: Request, call_next):
 
 
 @app.middleware("http")
+async def _rate_limit_middleware(request: Request, call_next):
+    path = request.url.path
+    if request.method == "OPTIONS" or not path.startswith("/api/") or path.startswith("/api/health"):
+        return await call_next(request)
+    client_ip = (request.client.host if request.client else "unknown") or "unknown"
+    retry_after = _check_rate_limit(client_ip, path)
+    if retry_after > 0:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+            content={"detail": "Rate limit exceeded. Please slow down and retry shortly."},
+        )
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def _security_headers_middleware(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     return response
 
 

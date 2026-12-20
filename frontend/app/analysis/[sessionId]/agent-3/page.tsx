@@ -50,7 +50,7 @@ export default function Agent3Page() {
   }, [sessionId]);
 
   const handleDownload = () => {
-    window.open(analysisApi.getAgent3DownloadUrl(sessionId), '_blank');
+    window.open(analysisApi.getAgent3DownloadUrl(sessionId), '_blank', 'noopener,noreferrer');
   };
 
   const handleContinue = () => {

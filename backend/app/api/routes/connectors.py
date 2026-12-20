@@ -18,6 +18,7 @@ from app.mcp.security import redact_secrets
 from app.models.dataset import AnalysisSession, DatabaseConnection, DatasetMetadata
 from app.tools.audit import record_audit_event, record_dataset_version
 from app.tools.crypto import decrypt_credentials, encrypt_credentials
+from app.tools.security import read_upload_bounded, sanitize_download_filename
 from app.workflow.mcp_workflow import mcp_import_graph
 
 router = APIRouter(
@@ -198,14 +199,9 @@ async def upload_sqlite_file(file: UploadFile = File(...)):
             status_code=400,
             detail="Unsupported database file extension. Allowed: .db, .sqlite, .sqlite3, .duckdb",
         )
-    content = await file.read()
+    content = await read_upload_bounded(file)
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded database file is empty.")
-    if len(content) > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Database file exceeds maximum upload size of {settings.MAX_UPLOAD_SIZE_MB}MB.",
-        )
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     safe_name = f"uploaded_db_{uuid.uuid4().hex}{ext}"
     saved_path = os.path.abspath(os.path.join(settings.UPLOAD_DIR, safe_name))
@@ -213,7 +209,7 @@ async def upload_sqlite_file(file: UploadFile = File(...)):
         f.write(content)
     return {
         "file_path": saved_path,
-        "original_filename": file.filename,
+        "original_filename": sanitize_download_filename(file.filename, f"database{ext}"),
         "file_size_bytes": len(content),
     }
 

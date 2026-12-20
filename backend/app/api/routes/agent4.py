@@ -12,6 +12,8 @@ from app.models.dataset import AnalysisSession
 from app.api.deps import get_authorized_session
 from app.tools.profiling import sanitize_for_json
 from app.tools.audit import record_audit_event, verify_llm_numbers
+from app.tools.data_loader import load_dataframe
+from app.tools.security import safe_internal_error
 from app.tools.discovery import discover_anomalies_and_patterns
 from app.tools.forecasting import compute_interactive_explore, compute_timeseries_forecast
 from app.tools.statistics import (
@@ -55,7 +57,7 @@ async def run_agent_4_analysis(
         db.commit()
 
         def _compute_stats():
-            df = pd.read_csv(current_path, low_memory=False)
+            df = load_dataframe(current_path)
             numeric_cols = df.select_dtypes(include="number").columns.tolist()
             date_cols = df.select_dtypes(include="datetime").columns.tolist()
             categorical_cols = [c for c in df.columns if c not in numeric_cols and c not in date_cols]
@@ -94,7 +96,7 @@ async def run_agent_4_analysis(
     except Exception as e:
         session.status = "agent_4_error"
         db.commit()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(e, "Statistical analysis failed")
 
 
 @router.post("/{session_id}/agent-4/ask")
@@ -111,7 +113,7 @@ async def ask_agent_4_question(
         verification = verify_llm_numbers(answer, stats)
         return {"answer": answer, "verification": verification}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise safe_internal_error(e, "Statistical Q&A failed")
 
 
 @router.get("/{session_id}/agent-5/explore")
@@ -129,7 +131,7 @@ async def agent5_explore(
         raise HTTPException(status_code=400, detail="Dataset not found.")
 
     def _run():
-        df = pd.read_csv(current_path, low_memory=False)
+        df = load_dataframe(current_path)
         return sanitize_for_json(compute_interactive_explore(df, filter_col=filter_col, filter_val=filter_val))
 
     return await asyncio.to_thread(_run)
@@ -149,7 +151,7 @@ async def agent5_forecast(
         raise HTTPException(status_code=400, detail="Dataset not found.")
 
     def _run():
-        df = pd.read_csv(current_path, low_memory=False)
+        df = load_dataframe(current_path)
         return sanitize_for_json(
             compute_timeseries_forecast(df, date_col=req.date_column, metric_col=req.metric_column, horizon=req.horizon)
         )

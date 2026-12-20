@@ -2,19 +2,21 @@ import optuna
 import pandas as pd
 import numpy as np
 import time
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 from sklearn.compose import TransformedTargetRegressor
 from sklearn.feature_selection import f_classif, f_regression
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import LabelEncoder
-from sklearn.model_selection import StratifiedKFold, KFold, cross_val_score
+from sklearn.metrics import brier_score_loss, f1_score
+from sklearn.model_selection import StratifiedKFold, KFold, cross_val_score, cross_val_predict, train_test_split, StratifiedShuffleSplit
 from app.tools.automl import (
     evaluate_classification,
     evaluate_regression,
     get_model_instance,
-    build_preprocessor,
+    build_dynamic_preprocessor,
 )
+from app.tools.feature_engineering import DataLensFeatureEngineer
 
 _MAX_TUNE_ROWS = 8000
 
@@ -99,8 +101,52 @@ def is_model_good_enough(train_score: float, cv_score: float, status: str, probl
     return cv_score >= 0.65 and gap <= 0.15
 
 
+def prepare_supervised_xy(
+    df: pd.DataFrame,
+    features: List[str],
+    target: str,
+    problem_type: str,
+) -> Tuple[pd.DataFrame, np.ndarray, Optional[List[Any]], bool]:
+    """Clean target rows consistently across X and y and preserve classification class labels."""
+    if df is None or df.empty or target not in df.columns:
+        raise ValueError(f"Target column '{target}' is missing or dataset is empty.")
+
+    valid_idx = df[target].notna()
+    X = df.loc[valid_idx, features].copy()
+    y_raw = df.loc[valid_idx, target]
+
+    if problem_type == "classification":
+        if len(X) < 5:
+            raise ValueError("Insufficient valid rows for classification (minimum 5 required).")
+        is_numeric_target = pd.api.types.is_numeric_dtype(y_raw) and not pd.api.types.is_bool_dtype(y_raw)
+        le = LabelEncoder()
+        if is_numeric_target:
+            y = le.fit_transform(y_raw.values)
+            class_labels: Optional[List[Any]] = [
+                int(c) if isinstance(c, (np.integer, int)) else float(c) for c in le.classes_
+            ]
+        else:
+            y = le.fit_transform(y_raw.astype(str).values)
+            class_labels = [str(c) for c in le.classes_]
+        _, cls_counts = np.unique(y, return_counts=True)
+        if len(cls_counts) < 2:
+            raise ValueError("Classification requires at least 2 distinct target classes.")
+        is_imbalanced = (cls_counts.min() / max(len(y), 1)) < 0.25
+        return X, y, class_labels, is_imbalanced
+
+    y_num = pd.to_numeric(y_raw, errors="coerce")
+    finite_mask = y_num.notna() & np.isfinite(y_num.to_numpy(dtype=float, na_value=np.nan))
+    X = X.loc[finite_mask].copy()
+    y = y_num.loc[finite_mask].to_numpy(dtype=float)
+    if len(y) < 5:
+        raise ValueError("Insufficient valid numeric target rows for regression (minimum 5 required).")
+    return X, y, None, False
+
+
 def _safe_cv_splitter(y: Any, problem_type: str, requested_splits: int = 5):
     n = len(y)
+    if n < 2:
+        raise ValueError("Dataset too small for cross-validation (minimum 2 rows required).")
     if problem_type == "classification":
         y_arr = np.asarray(y)
         _, counts = np.unique(y_arr, return_counts=True)
@@ -112,11 +158,60 @@ def _safe_cv_splitter(y: Any, problem_type: str, requested_splits: int = 5):
     return KFold(n_splits=n_splits, shuffle=True, random_state=42)
 
 
+def _safe_train_test_split(
+    X: pd.DataFrame,
+    y: np.ndarray,
+    problem_type: str,
+    test_size: float = 0.2,
+    random_state: int = 42,
+):
+    n = len(y)
+    if n < 5:
+        raise ValueError("Dataset too small for train/test split (minimum 5 rows required).")
+    stratify_arg = None
+    if problem_type == "classification":
+        unique_cls, counts = np.unique(y, return_counts=True)
+        n_classes = len(unique_cls)
+        n_test = max(1, int(round(n * test_size)))
+        n_train = n - n_test
+        if len(counts) > 1 and int(counts.min()) >= 2 and n_test >= n_classes and n_train >= n_classes:
+            stratify_arg = y
+    return train_test_split(X, y, test_size=test_size, random_state=random_state, stratify=stratify_arg)
+
+
+def _build_supervised_pipeline(
+    model_inst: Any,
+    numeric_scaler: str = "standard",
+    enable_engineering: bool = True,
+) -> Pipeline:
+    return Pipeline(steps=[
+        ("feature_engineer", DataLensFeatureEngineer(enable_engineering=enable_engineering)),
+        ("preprocessor", build_dynamic_preprocessor(numeric_scaler=numeric_scaler)),
+        ("model", model_inst),
+    ])
+
+
+def find_optimal_threshold(y_true: np.ndarray, y_prob_pos: np.ndarray) -> Tuple[float, float]:
+    """Finds the probability threshold maximizing binary F1-score on out-of-fold probabilities."""
+    best_thr = 0.5
+    best_f1 = -1.0
+    for thr in np.linspace(0.15, 0.85, 15):
+        preds = (y_prob_pos >= thr).astype(int)
+        score = float(f1_score(y_true, preds, zero_division=0))
+        if score > best_f1:
+            best_f1 = score
+            best_thr = float(round(thr, 2))
+    return best_thr, round(max(0.0, best_f1), 4)
+
+
 def train_and_evaluate(pipeline: Pipeline, X: pd.DataFrame, y: Any, problem_type: str) -> Tuple[float, float, Dict[str, Any]]:
     """
     Evaluates a pipeline using bounded single-worker (n_jobs=1) cross-validation
     where preprocessing fits strictly inside each training fold, protecting laptop CPU/RAM.
+    Computes honest out-of-fold metrics (plus binary Brier score & optimal F1 threshold).
     """
+    cv = None
+    oof_metrics: Optional[Dict[str, Any]] = None
     try:
         cv = _safe_cv_splitter(y, problem_type, requested_splits=5)
         scoring = "accuracy" if problem_type == "classification" else "r2"
@@ -125,6 +220,33 @@ def train_and_evaluate(pipeline: Pipeline, X: pd.DataFrame, y: Any, problem_type
     except Exception as e:
         print(f"CV warning: {e}")
         cv_score = -999.0
+
+    # Honest Out-of-Fold (OOF) metrics without polluting train_score vs cv_score gap
+    if cv is not None and cv_score > -900:
+        try:
+            oof_pred = cross_val_predict(pipeline, X, y, cv=cv, n_jobs=1)
+            oof_prob = None
+            if problem_type == "classification" and hasattr(pipeline, "predict_proba"):
+                try:
+                    oof_prob = cross_val_predict(pipeline, X, y, cv=cv, method="predict_proba", n_jobs=1)
+                except Exception:
+                    oof_prob = None
+            if problem_type == "classification":
+                oof_metrics = evaluate_classification(y, oof_pred, oof_prob)
+                if oof_prob is not None and oof_prob.ndim == 2 and oof_prob.shape[1] == 2:
+                    y_arr = np.asarray(y)
+                    pos_prob = oof_prob[:, 1]
+                    try:
+                        oof_metrics["brier_score"] = round(float(brier_score_loss(y_arr, pos_prob)), 4)
+                    except Exception:
+                        pass
+                    opt_thr, opt_f1 = find_optimal_threshold(y_arr, pos_prob)
+                    oof_metrics["optimal_threshold"] = opt_thr
+                    oof_metrics["optimal_threshold_f1"] = opt_f1
+            else:
+                oof_metrics = evaluate_regression(y, oof_pred)
+        except Exception:
+            oof_metrics = None
 
     pipeline.fit(X, y)
     y_pred = pipeline.predict(X)
@@ -142,6 +264,16 @@ def train_and_evaluate(pipeline: Pipeline, X: pd.DataFrame, y: Any, problem_type
     else:
         metrics = evaluate_regression(y, y_pred)
         main_score = metrics["r2"]
+
+    if oof_metrics is not None:
+        metrics["oof_metrics"] = oof_metrics
+        metrics["metrics_source"] = "out_of_fold"
+        if "brier_score" in oof_metrics:
+            metrics["brier_score"] = oof_metrics["brier_score"]
+        if "optimal_threshold" in oof_metrics:
+            metrics["optimal_threshold"] = oof_metrics["optimal_threshold"]
+    else:
+        metrics["metrics_source"] = "in_sample_fallback"
 
     return main_score, cv_score, metrics
 
@@ -284,19 +416,7 @@ def improve_model(
     start_time = time.time()
     attempts: List[Dict[str, Any]] = []
 
-    valid_idx = df[target].notna()
-    X = df.loc[valid_idx, features].copy()
-    y_raw = df.loc[valid_idx, target]
-
-    if problem_type == "classification":
-        y = LabelEncoder().fit_transform(y_raw)
-        _, cls_counts = np.unique(y, return_counts=True)
-        is_imbalanced = (cls_counts.min() / max(len(y), 1)) < 0.25 if len(cls_counts) > 1 else False
-    else:
-        y = pd.to_numeric(y_raw, errors="coerce").values
-        is_imbalanced = False
-
-    preprocessor = build_preprocessor(df, features, numeric_scaler="standard")
+    X, y, class_labels, is_imbalanced = prepare_supervised_xy(df, features, target, problem_type)
 
     leakage_warnings = check_data_leakage(df, features, target)
     if leakage_warnings:
@@ -307,8 +427,10 @@ def improve_model(
     if base_model is None:
         raise ValueError(f"Model {model_name} not found or unsupported.")
 
-    pipeline = Pipeline(steps=[("preprocessor", preprocessor), ("model", base_model)])
+    pipeline = _build_supervised_pipeline(base_model, numeric_scaler="standard", enable_engineering=True)
     train_score, cv_score, metrics = train_and_evaluate(pipeline, X, y, problem_type)
+    if class_labels is not None:
+        pipeline.datalens_class_labels_ = class_labels
     status = "⚠ Data Leakage Detected" if leakage_warnings else diagnose_status(train_score, cv_score, problem_type)
 
     attempts.append({
@@ -319,6 +441,7 @@ def improve_model(
         "status": status,
         "metrics": metrics,
         "pipeline": pipeline,
+        "class_labels": class_labels,
         "selected_features": features,
         "time": time.time() - start_time,
     })
@@ -330,10 +453,25 @@ def improve_model(
     current_best_cv = cv_score
     current_best_params: Dict[str, Any] = {}
 
-    # Bounded tuning subset so large datasets stay snappy on laptops
+    # Bounded representative tuning subset so large datasets stay snappy on laptops
     if len(X) > _MAX_TUNE_ROWS:
-        X_tune = X.iloc[:_MAX_TUNE_ROWS]
-        y_tune = y[:_MAX_TUNE_ROWS]
+        if problem_type == "classification":
+            _, counts = np.unique(y, return_counts=True)
+            if int(counts.min()) >= 2:
+                sss = StratifiedShuffleSplit(n_splits=1, train_size=_MAX_TUNE_ROWS, random_state=42)
+                tune_idx, _ = next(sss.split(X, y))
+                X_tune = X.iloc[tune_idx]
+                y_tune = y[tune_idx]
+            else:
+                sample_idx = X.sample(n=_MAX_TUNE_ROWS, random_state=42).index
+                pos_idx = X.index.get_indexer(sample_idx)
+                X_tune = X.iloc[pos_idx]
+                y_tune = y[pos_idx]
+        else:
+            sample_idx = X.sample(n=_MAX_TUNE_ROWS, random_state=42).index
+            pos_idx = X.index.get_indexer(sample_idx)
+            X_tune = X.iloc[pos_idx]
+            y_tune = y[pos_idx]
     else:
         X_tune = X
         y_tune = y
@@ -363,7 +501,7 @@ def improve_model(
                     full_params = current_best_params.copy()
                     full_params.update(params)
                     model_inst.set_params(**full_params)
-                    pl = Pipeline(steps=[("preprocessor", preprocessor), ("model", model_inst)])
+                    pl = _build_supervised_pipeline(model_inst, numeric_scaler="standard", enable_engineering=True)
                     cv_iter = _safe_cv_splitter(y_tune, problem_type, requested_splits=3)
                     scoring = "accuracy" if problem_type == "classification" else "r2"
                     scores = cross_val_score(pl, X_tune, y_tune, cv=cv_iter, scoring=scoring, n_jobs=1)
@@ -384,8 +522,10 @@ def improve_model(
                     class_weight="balanced" if (is_imbalanced and problem_type == "classification") else None,
                 )
                 best_model_inst.set_params(**current_best_params)
-                best_pl = Pipeline(steps=[("preprocessor", preprocessor), ("model", best_model_inst)])
+                best_pl = _build_supervised_pipeline(best_model_inst, numeric_scaler="standard", enable_engineering=True)
                 tr_sc, cv_sc, met = train_and_evaluate(best_pl, X, y, problem_type)
+                if class_labels is not None:
+                    best_pl.datalens_class_labels_ = class_labels
                 new_status = diagnose_status(tr_sc, cv_sc, problem_type)
 
                 if cv_sc > current_best_cv:
@@ -398,6 +538,7 @@ def improve_model(
                         "status": new_status,
                         "metrics": met,
                         "pipeline": best_pl,
+                        "class_labels": class_labels,
                         "selected_features": features,
                         "time": time.time() - start_time,
                     })
@@ -411,8 +552,7 @@ def improve_model(
     best_so_far = max(attempts, key=lambda a: a.get("cv_score", -999))
     if not is_model_good_enough(best_so_far["train_score"], best_so_far["cv_score"], best_so_far["status"], problem_type):
         # Recovery 2A: RobustScaler + Class-Balanced + Pruned Feature Selection
-        pruned_features = _select_top_raw_features(df.loc[valid_idx], features, y, problem_type)
-        robust_prep = build_preprocessor(df, pruned_features, numeric_scaler="robust")
+        pruned_features = _select_top_raw_features(X, features, y, problem_type)
         rec_inst = get_model_instance(
             model_name,
             class_weight="balanced" if (is_imbalanced and problem_type == "classification") else None,
@@ -421,8 +561,10 @@ def improve_model(
             try:
                 if current_best_params:
                     rec_inst.set_params(**current_best_params)
-                rec_pl = Pipeline(steps=[("preprocessor", robust_prep), ("model", rec_inst)])
-                tr_sc, cv_sc, met = train_and_evaluate(rec_pl, X, y, problem_type)
+                rec_pl = _build_supervised_pipeline(rec_inst, numeric_scaler="robust", enable_engineering=True)
+                tr_sc, cv_sc, met = train_and_evaluate(rec_pl, X[pruned_features], y, problem_type)
+                if class_labels is not None:
+                    rec_pl.datalens_class_labels_ = class_labels
                 new_status = diagnose_status(tr_sc, cv_sc, problem_type)
                 if cv_sc > current_best_cv + 0.002:
                     current_best_cv = cv_sc
@@ -434,6 +576,7 @@ def improve_model(
                         "status": new_status,
                         "metrics": met,
                         "pipeline": rec_pl,
+                        "class_labels": class_labels,
                         "selected_features": pruned_features,
                         "time": time.time() - start_time,
                     })
@@ -454,7 +597,7 @@ def improve_model(
                 log_reg = get_model_instance(model_name)
                 if log_reg is not None:
                     wrapped = TransformedTargetRegressor(regressor=log_reg, func=np.log1p, inverse_func=np.expm1)
-                    log_pl = Pipeline(steps=[("preprocessor", build_preprocessor(df, features, numeric_scaler="robust")), ("model", wrapped)])
+                    log_pl = _build_supervised_pipeline(wrapped, numeric_scaler="robust", enable_engineering=True)
                     tr_sc, cv_sc, met = train_and_evaluate(log_pl, X, y, problem_type)
                     new_status = diagnose_status(tr_sc, cv_sc, problem_type)
                     if cv_sc > current_best_cv + 0.005:
@@ -466,6 +609,7 @@ def improve_model(
                             "status": new_status,
                             "metrics": met,
                             "pipeline": log_pl,
+                            "class_labels": None,
                             "selected_features": features,
                             "time": time.time() - start_time,
                         })
