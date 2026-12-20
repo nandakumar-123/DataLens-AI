@@ -147,49 +147,62 @@ def _execute_bridge_tool(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]
 
 async def run_bridge(server_url: str, token: str, label: str) -> None:
     ws_url = _build_ws_url(server_url, token, label)
-    print(f"[DataLens Bridge] Connecting outbound to {server_url} as '{label}'...")
-    async with websockets.connect(ws_url, max_size=32 * 1024 * 1024, ping_interval=None) as ws:
-        print("[DataLens Bridge] Connected! Keep this window open while analyzing local databases.")
-
-        async def _heartbeat():
-            while True:
-                await asyncio.sleep(20)
-                await ws.send(json.dumps({"type": "ping"}))
-
-        hb_task = asyncio.create_task(_heartbeat())
+    backoff = 2
+    for attempt in range(1, 6):
+        print(f"[DataLens Bridge] Connecting outbound to {server_url} as '{label}' (attempt {attempt})...")
         try:
-            async for raw in ws:
-                msg = json.loads(raw)
-                mtype = msg.get("type")
-                if mtype == "pong":
-                    continue
-                if mtype == "tool_request":
-                    req_id = msg.get("request_id")
-                    tool_name = msg.get("tool_name", "")
-                    args = msg.get("arguments") or {}
-                    try:
-                        result = await asyncio.to_thread(_execute_bridge_tool, tool_name, args)
-                        await ws.send(json.dumps({
-                            "type": "tool_response",
-                            "request_id": req_id,
-                            "ok": True,
-                            "result": result,
-                        }))
-                    except Exception as exc:
-                        await ws.send(json.dumps({
-                            "type": "tool_response",
-                            "request_id": req_id,
-                            "ok": False,
-                            "error": redact_secrets(str(exc), args.get("password")),
-                        }))
-        finally:
-            hb_task.cancel()
-            for adapter in _LOCAL_ADAPTERS.values():
+            async with websockets.connect(ws_url, max_size=32 * 1024 * 1024, ping_interval=None) as ws:
+                backoff = 2
+                print("[DataLens Bridge] Connected! Keep this window open while analyzing local databases.")
+
+                async def _heartbeat():
+                    while True:
+                        await asyncio.sleep(20)
+                        await ws.send(json.dumps({"type": "ping"}))
+
+                hb_task = asyncio.create_task(_heartbeat())
                 try:
-                    adapter.close()
-                except Exception:
-                    pass
-            _LOCAL_ADAPTERS.clear()
+                    async for raw in ws:
+                        msg = json.loads(raw)
+                        mtype = msg.get("type")
+                        if mtype == "pong":
+                            continue
+                        if mtype == "tool_request":
+                            req_id = msg.get("request_id")
+                            tool_name = msg.get("tool_name", "")
+                            args = msg.get("arguments") or {}
+                            try:
+                                result = await asyncio.to_thread(_execute_bridge_tool, tool_name, args)
+                                await ws.send(json.dumps({
+                                    "type": "tool_response",
+                                    "request_id": req_id,
+                                    "ok": True,
+                                    "result": result,
+                                }))
+                            except Exception as exc:
+                                await ws.send(json.dumps({
+                                    "type": "tool_response",
+                                    "request_id": req_id,
+                                    "ok": False,
+                                    "error": redact_secrets(str(exc), args.get("password")),
+                                }))
+                finally:
+                    hb_task.cancel()
+                    for adapter in _LOCAL_ADAPTERS.values():
+                        try:
+                            adapter.close()
+                        except Exception:
+                            pass
+                    _LOCAL_ADAPTERS.clear()
+                return
+        except websockets.exceptions.InvalidStatus as exc:
+            raise RuntimeError(f"Bridge authentication rejected by server: {exc}") from exc
+        except (OSError, websockets.exceptions.WebSocketException) as exc:
+            if attempt >= 5:
+                raise RuntimeError(f"Bridge connection lost after {attempt} attempts: {exc}") from exc
+            print(f"[DataLens Bridge] Temporary disconnect ({exc}). Reconnecting in {backoff}s...")
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 16)
 
 
 def main() -> None:

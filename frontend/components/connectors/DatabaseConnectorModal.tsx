@@ -487,7 +487,14 @@ export function DatabaseConnectorModal({
         expires_at: sess.expires_at,
       });
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create local bridge session.');
+      const msg = err instanceof Error ? err.message : 'Failed to create local bridge session.';
+      if (typeof err === 'object' && err !== null && 'status' in err && (err as { status?: number }).status === 404) {
+        setErrorMsg(
+          `Bridge endpoint not found (404) on ${backendServerBase}. The hosted backend is still running an older build—deploy the latest commit on Render and retry.`
+        );
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setCreatingBridge(false);
     }

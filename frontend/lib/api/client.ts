@@ -61,12 +61,19 @@ export async function fetchApi<T>(
     }
   };
 
+  const isLocalBackend = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(apiBase);
+
   let response: Response;
   try {
     response = await attemptFetch();
   } catch (err: unknown) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new APIError(408, 'Request timed out. Please check backend health on port 8000 and retry.');
+      throw new APIError(
+        408,
+        isLocalBackend
+          ? 'Request timed out. Please check backend health on port 8000 and retry.'
+          : `Request timed out reaching ${apiBase}. The hosted backend may be waking up—please retry.`
+      );
     }
     // Single brief retry for transient socket/reload interruption on validation/read calls
     const method = (fetchOptions.method || 'GET').toUpperCase();
@@ -78,13 +85,17 @@ export async function fetchApi<T>(
       } catch {
         throw new APIError(
           503,
-          `Unable to reach DataLens API server (${apiBase}). Verify backend port 8000 is running and CORS allows this origin.`
+          isLocalBackend
+            ? `Unable to reach DataLens API server (${apiBase}). Verify backend port 8000 is running and CORS allows this origin.`
+            : `Unable to reach DataLens API server (${apiBase}). The hosted server may be waking up or CORS may be blocking this origin—please retry.`
         );
       }
     } else {
       throw new APIError(
         503,
-        `Unable to reach DataLens API server (${apiBase}). Verify backend port 8000 is running and retry.`
+        isLocalBackend
+          ? `Unable to reach DataLens API server (${apiBase}). Verify backend port 8000 is running and retry.`
+          : `Unable to reach DataLens API server (${apiBase}). The hosted server may be waking up or unreachable—please retry.`
       );
     }
   }
