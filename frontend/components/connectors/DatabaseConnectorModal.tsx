@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Database,
   Server,
@@ -26,11 +26,17 @@ import {
   Search,
   Terminal,
   Upload,
+  Laptop,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { DatasetValidationChecklist } from '../upload/DatasetValidationChecklist';
 import { FileValidationReport } from '../../lib/api/datasets';
+import { resolveApiBaseUrl } from '../../lib/api/client';
 import {
+  BridgeSessionResponse,
+  BridgeStatusResponse,
   connectorsApi,
   ConnectorCredentialsPayload,
   ConnectResponse,
@@ -40,6 +46,22 @@ import {
   ReadonlyQueryResponse,
   SchemaResponse,
 } from '../../lib/api/connectors';
+
+export function isLocalhostAddress(value: string): boolean {
+  const clean = (value || '').trim().toLowerCase();
+  if (!clean) return false;
+  if (clean === 'localhost' || clean === '127.0.0.1' || clean === '0.0.0.0' || clean === '::1') {
+    return true;
+  }
+  return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(clean) ||
+    /^(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis):\/\/(?:[^@]+@)?(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(clean);
+}
+
+export function isHostedEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location?.hostname || '').toLowerCase();
+  return host !== 'localhost' && host !== '127.0.0.1' && host !== '::1';
+}
 
 interface DatabaseConnectorModalProps {
   isOpen: boolean;
@@ -287,6 +309,12 @@ export function DatabaseConnectorModal({
   const dbFileInputRef = useRef<HTMLInputElement>(null);
 
   // Connection & test state
+  const [connectionMode, setConnectionMode] = useState<'cloud' | 'local_bridge' | 'file'>('cloud');
+  const [bridgeSession, setBridgeSession] = useState<BridgeSessionResponse | null>(null);
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeStatusResponse | null>(null);
+  const [creatingBridge, setCreatingBridge] = useState(false);
+  const [copiedBridgeCmd, setCopiedBridgeCmd] = useState(false);
+  const [showNgrokGuide, setShowNgrokGuide] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testStatus, setTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -325,6 +353,28 @@ export function DatabaseConnectorModal({
   const [importPermissionConfirmed, setImportPermissionConfirmed] = useState(false);
   const [importConfidentialityConfirmed, setImportConfidentialityConfirmed] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || connectionMode !== 'local_bridge' || !bridgeSession) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const st = await connectorsApi.getBridgeStatus(
+          bridgeSession.bridge_id,
+          bridgeSession.owner_token
+        );
+        if (!cancelled) setBridgeStatus(st);
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isOpen, connectionMode, bridgeSession]);
 
   if (!isOpen) return null;
 
@@ -370,6 +420,7 @@ export function DatabaseConnectorModal({
   const chooseProvider = (providerId: DbProviderType) => {
     const meta = PROVIDERS.find((p) => p.id === providerId)!;
     setSelectedProvider(providerId);
+    setConnectionMode(providerId === 'sqlite' || providerId === 'duckdb' ? 'file' : 'cloud');
     setPort(meta.defaultPort ? String(meta.defaultPort) : '');
     setInputMode(providerId === 'mongodb' || providerId === 'neon' ? 'uri' : 'fields');
     setUseSsl(providerId === 'supabase' || providerId === 'neon');
@@ -378,6 +429,7 @@ export function DatabaseConnectorModal({
     setDefaultDb(providerId === 'clickhouse' ? 'default' : providerId === 'supabase' ? 'postgres' : '');
     setFilePath('');
     setDuckdbInMemory(false);
+    setShowNgrokGuide(false);
     setTestStatus(null);
     setErrorMsg('');
     setStep(2);
@@ -399,8 +451,53 @@ export function DatabaseConnectorModal({
     }
   };
 
+  const hostedLocalhostBlocked =
+    isHostedEnvironment() &&
+    connectionMode === 'cloud' &&
+    selectedProvider !== 'sqlite' &&
+    selectedProvider !== 'duckdb' &&
+    (inputMode === 'uri' ? isLocalhostAddress(uri) : isLocalhostAddress(host));
+
+  const backendServerBase = resolveApiBaseUrl().replace(/\/api\/?$/, '');
+  const bridgeCliCommand = bridgeSession
+    ? `python backend/datalens_bridge.py --server ${backendServerBase} --token ${bridgeSession.bridge_token}`
+    : '';
+
+  const handleCreateBridgeSession = async () => {
+    setErrorMsg('');
+    setCreatingBridge(true);
+    try {
+      const sess = await connectorsApi.createBridgeSession(bridgeSession?.owner_token);
+      setBridgeSession(sess);
+      setBridgeStatus({
+        bridge_id: sess.bridge_id,
+        connected: false,
+        expires_at: sess.expires_at,
+      });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create local bridge session.');
+    } finally {
+      setCreatingBridge(false);
+    }
+  };
+
+  const handleDisconnectBridge = async () => {
+    if (!bridgeSession) return;
+    try {
+      await connectorsApi.disconnectBridge(bridgeSession.bridge_id, bridgeSession.owner_token);
+    } catch {
+      // Ignore if already expired
+    }
+    setBridgeSession(null);
+    setBridgeStatus(null);
+  };
+
   const buildPayload = (): ConnectorCredentialsPayload => {
     if (!selectedProvider) throw new Error('Select a database provider first.');
+    const bridgeId = connectionMode === 'local_bridge' ? bridgeSession?.bridge_id : undefined;
+    if (connectionMode === 'local_bridge' && (!bridgeSession || !bridgeStatus?.connected)) {
+      throw new Error('Start and connect your Local DataLens Bridge before testing or connecting.');
+    }
     if (selectedProvider === 'sqlite') {
       return { db_type: 'sqlite', file_path: filePath.trim() };
     }
@@ -418,6 +515,7 @@ export function DatabaseConnectorModal({
         password: password || undefined,
         db: parseInt(redisDbIndex, 10) || 0,
         use_ssl: useSsl,
+        bridge_id: bridgeId,
       };
     }
     if (inputMode === 'uri') {
@@ -426,6 +524,7 @@ export function DatabaseConnectorModal({
         uri: uri.trim(),
         database: defaultDb.trim() || undefined,
         use_ssl: useSsl,
+        bridge_id: bridgeId,
       };
     }
     return {
@@ -438,15 +537,27 @@ export function DatabaseConnectorModal({
       auth_mode: selectedProvider === 'mssql' ? authMode : undefined,
       sslmode: ['postgresql', 'supabase', 'neon'].includes(selectedProvider) ? sslMode : undefined,
       use_ssl: useSsl,
+      bridge_id: bridgeId,
     };
   };
 
   const handleTestConnection = async () => {
     setErrorMsg('');
     setTestStatus(null);
+    if (hostedLocalhostBlocked) {
+      setTestStatus({
+        ok: false,
+        message:
+          "Your database is running on your local computer. The hosted DataLens AI server cannot directly access your computer's localhost.",
+      });
+      return;
+    }
     setTesting(true);
     try {
-      const res = await connectorsApi.testConnection(buildPayload());
+      const res = await connectorsApi.testConnection(
+        buildPayload(),
+        connectionMode === 'local_bridge' ? bridgeSession?.owner_token : undefined
+      );
       setTestStatus({ ok: true, message: res.message });
     } catch (err: unknown) {
       setTestStatus({ ok: false, message: err instanceof Error ? err.message : 'Connection test failed.' });
@@ -457,9 +568,18 @@ export function DatabaseConnectorModal({
 
   const handleConnect = async () => {
     setErrorMsg('');
+    if (hostedLocalhostBlocked) {
+      setErrorMsg(
+        "Your database is running on your local computer. The hosted DataLens AI server cannot directly access your computer's localhost."
+      );
+      return;
+    }
     setConnecting(true);
     try {
-      const conn = await connectorsApi.connect(buildPayload());
+      const conn = await connectorsApi.connect(
+        buildPayload(),
+        connectionMode === 'local_bridge' ? bridgeSession?.owner_token : undefined
+      );
       setActiveConn(conn);
       setStep(3);
       setLoadingDbs(true);
@@ -947,13 +1067,202 @@ export function DatabaseConnectorModal({
                 <div>
                   <h3 className="text-base font-bold text-gray-900">{currentMeta.name} Connection Details</h3>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Enter credentials for a database you are authorized to access.
+                    Choose how your database is hosted, then enter credentials you are authorized to access.
                   </p>
                 </div>
                 <Button variant="ghost" size="sm" onClick={() => setStep(1)}>
                   <ChevronLeft className="w-4 h-4 mr-1" /> Change Database
                 </Button>
               </div>
+
+              {/* 3-Mode Connection Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  disabled={selectedProvider === 'sqlite' || selectedProvider === 'duckdb'}
+                  onClick={() => setConnectionMode('cloud')}
+                  className={`p-3 rounded-xl border text-left transition-all ${
+                    connectionMode === 'cloud'
+                      ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600'
+                      : 'border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-45'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-gray-900">
+                    <Cloud className="w-4 h-4 text-indigo-600" />
+                    <span>A. Cloud Database</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1">Public host, URI, or ngrok TCP tunnel</p>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={selectedProvider === 'sqlite' || selectedProvider === 'duckdb'}
+                  onClick={() => setConnectionMode('local_bridge')}
+                  className={`p-3 rounded-xl border text-left transition-all ${
+                    connectionMode === 'local_bridge'
+                      ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600'
+                      : 'border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-45'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-gray-900">
+                    <Laptop className="w-4 h-4 text-emerald-600" />
+                    <span>B. Local Database (Bridge)</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1">Secure outbound bridge from your PC</p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedProvider !== 'sqlite' && selectedProvider !== 'duckdb') {
+                      chooseProvider('sqlite');
+                    } else {
+                      setConnectionMode('file');
+                    }
+                  }}
+                  className={`p-3 rounded-xl border text-left transition-all ${
+                    connectionMode === 'file'
+                      ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600'
+                      : 'border-gray-200 bg-white hover:bg-gray-50'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-gray-900">
+                    <HardDrive className="w-4 h-4 text-amber-600" />
+                    <span>C. Database File Upload</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1">Upload .db, .sqlite, .sqlite3, .duckdb</p>
+                </button>
+              </div>
+
+              {/* Hosted Localhost Warning Banner */}
+              {hostedLocalhostBlocked && (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-2.5">
+                  <div className="flex items-start gap-2 font-bold">
+                    <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <span>
+                      Your database is running on your local computer. The hosted DataLens AI server cannot directly access your computer&apos;s localhost.
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pl-6">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setConnectionMode('local_bridge')}
+                    >
+                      Use Local Bridge
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowNgrokGuide(true)}
+                    >
+                      Use ngrok TCP Tunnel
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Local Bridge Setup & Live Status Panel */}
+              {connectionMode === 'local_bridge' && (
+                <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full ${
+                          bridgeStatus?.connected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                        }`}
+                      />
+                      <span className="font-bold text-gray-900">
+                        {bridgeStatus?.connected
+                          ? `Bridge Connected (${bridgeStatus.client_label || 'Local PC'})`
+                          : bridgeSession
+                          ? 'Waiting for local bridge process...'
+                          : 'Local Bridge Not Started'}
+                      </span>
+                    </div>
+                    {!bridgeSession ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        isLoading={creatingBridge}
+                        onClick={handleCreateBridgeSession}
+                      >
+                        Generate Bridge Token
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleDisconnectBridge}
+                        className="text-red-600 border-red-200 hover:bg-red-50"
+                      >
+                        <Unplug className="w-3.5 h-3.5 mr-1" /> Disconnect Bridge
+                      </Button>
+                    )}
+                  </div>
+
+                  {bridgeSession && !bridgeStatus?.connected && (
+                    <div className="space-y-2">
+                      <p className="text-gray-700">
+                        Run this command in your PC terminal (inside your <code className="font-mono">Ai_Data_Analiser</code> folder with <code className="font-mono">.venv</code> active):
+                      </p>
+                      <div className="flex items-center gap-2 bg-slate-900 text-emerald-300 p-2.5 rounded-lg font-mono text-[11px] overflow-x-auto">
+                        <span className="flex-1 whitespace-nowrap">{bridgeCliCommand}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(bridgeCliCommand);
+                            setCopiedBridgeCmd(true);
+                            setTimeout(() => setCopiedBridgeCmd(false), 2000);
+                          }}
+                          className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-white shrink-0"
+                          aria-label="Copy bridge command"
+                        >
+                          {copiedBridgeCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-500">
+                        Short-lived token expires in 15 minutes. No inbound firewall ports required; queries run in read-only mode on your PC.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Guided ngrok TCP Tunnel Panel */}
+              {connectionMode === 'cloud' && selectedProvider !== 'sqlite' && selectedProvider !== 'duckdb' && (
+                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowNgrokGuide((v) => !v)}
+                    className="w-full flex items-center justify-between font-semibold text-gray-800"
+                  >
+                    <span>Optional: Connect Local DB via ngrok TCP Tunnel</span>
+                    <span className="text-indigo-600">{showNgrokGuide ? 'Hide Guide' : 'Show Guide'}</span>
+                  </button>
+                  {showNgrokGuide && (
+                    <div className="mt-2.5 pt-2.5 border-t border-gray-200 space-y-2 text-gray-600">
+                      <p>
+                        1. Create a <strong>read-only</strong> database user (never expose <code className="font-mono">root</code>).
+                      </p>
+                      <p>2. Start an explicit TCP tunnel on your PC for your database port:</p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono text-[11px]">
+                        <div className="bg-white p-1.5 rounded border border-gray-200">MySQL: ngrok tcp 3306</div>
+                        <div className="bg-white p-1.5 rounded border border-gray-200">Postgres: ngrok tcp 5432</div>
+                        <div className="bg-white p-1.5 rounded border border-gray-200">Mongo: ngrok tcp 27017</div>
+                        <div className="bg-white p-1.5 rounded border border-gray-200">Redis: ngrok tcp 6379</div>
+                      </div>
+                      <p>
+                        3. Paste the generated <code className="font-mono">0.tcp.*.ngrok.io</code> host and port above. The tunnel stops immediately when you close ngrok.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* URI vs Fields Toggle for Postgres / MongoDB / Supabase / Neon */}
               {['mongodb', 'postgresql', 'supabase', 'neon'].includes(selectedProvider) && (

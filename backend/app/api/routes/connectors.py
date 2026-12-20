@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from app.api.deps import extract_session_token
 from app.config.config import settings
 from app.database.database import get_db
 from app.mcp.adapters.registry import PROVIDER_CATALOG, SUPPORTED_DB_TYPES
+from app.mcp.bridge import bridge_manager
 from app.mcp.client_manager import call_mcp_tool, list_mcp_resources, list_mcp_tools
 from app.mcp.unified_server import is_adapter_active
 from app.mcp.security import redact_secrets
@@ -44,6 +45,7 @@ class ConnectorCredentialsRequest(BaseModel):
     sslmode: Optional[str] = None
     use_ssl: bool = False
     db: Optional[int] = None
+    bridge_id: Optional[str] = None
 
 
 class ReadonlyQueryRequest(BaseModel):
@@ -147,6 +149,8 @@ def _build_connect_args(
         }
     if connection_id:
         args["connection_id"] = connection_id
+    if req.bridge_id:
+        args["bridge_id"] = req.bridge_id
     return args
 
 
@@ -170,10 +174,23 @@ async def _ensure_mcp_connected(conn_rec: DatabaseConnection) -> None:
     cfg = decrypt_credentials(conn_rec.encrypted_config)
     cfg["connection_id"] = conn_rec.id
     cfg["db_type"] = conn_rec.db_type
-    await call_mcp_tool(conn_rec.db_type, "connect_database", cfg)
+    bridge_id = cfg.get("bridge_id")
+    if bridge_id:
+        await bridge_manager.call_tool(bridge_id, conn_rec.owner_token, "connect_database", cfg)
+    else:
+        await call_mcp_tool(conn_rec.db_type, "connect_database", cfg)
 
 
 async def _call_with_reconnect(conn_rec: DatabaseConnection, tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    cfg = decrypt_credentials(conn_rec.encrypted_config)
+    bridge_id = cfg.get("bridge_id")
+    if bridge_id:
+        try:
+            return await bridge_manager.call_tool(bridge_id, conn_rec.owner_token, tool_name, args)
+        except Exception:
+            await _ensure_mcp_connected(conn_rec)
+            return await bridge_manager.call_tool(bridge_id, conn_rec.owner_token, tool_name, args)
+
     if not is_adapter_active(conn_rec.id):
         await _ensure_mcp_connected(conn_rec)
     try:
@@ -236,12 +253,76 @@ async def get_connection_mcp_resources(
     return {"db_type": conn_rec.db_type, "resources": resources}
 
 
+@router.post("/bridge/session")
+async def create_bridge_session_endpoint(request: Request):
+    """Creates a short-lived authenticated local bridge session for connecting PC-local DBs to hosted DataLens AI."""
+    owner_token = extract_session_token(request) or str(uuid.uuid4())
+    sess = bridge_manager.create_session(owner_token=owner_token)
+    return {
+        "bridge_id": sess.bridge_id,
+        "bridge_token": sess.bridge_token,
+        "owner_token": sess.owner_token,
+        "expires_at": datetime.fromtimestamp(sess.expires_at, tz=timezone.utc).isoformat(),
+        "expires_in_sec": int(sess.expires_at - sess.created_at),
+    }
+
+
+@router.get("/bridge/{bridge_id}/status")
+async def get_bridge_status_endpoint(bridge_id: str, request: Request):
+    owner_token = extract_session_token(request)
+    sess = bridge_manager.get_authorized_session(bridge_id, owner_token)
+    return {
+        "bridge_id": sess.bridge_id,
+        "connected": sess.is_connected,
+        "client_label": sess.client_label,
+        "last_heartbeat": datetime.fromtimestamp(sess.last_heartbeat, tz=timezone.utc).isoformat()
+        if sess.last_heartbeat
+        else None,
+        "expires_at": datetime.fromtimestamp(sess.expires_at, tz=timezone.utc).isoformat(),
+    }
+
+
+@router.post("/bridge/{bridge_id}/disconnect")
+async def disconnect_bridge_endpoint(bridge_id: str, request: Request):
+    owner_token = extract_session_token(request)
+    await bridge_manager.disconnect(bridge_id, owner_token)
+    return {"disconnected": True, "bridge_id": bridge_id}
+
+
+@router.websocket("/bridge/ws")
+async def bridge_websocket_endpoint(websocket: WebSocket, token: str = Query(...), label: Optional[str] = Query(None)):
+    sess = bridge_manager.authenticate_token(token)
+    if not sess:
+        await websocket.close(code=4401, reason="Invalid or expired bridge token")
+        return
+
+    await websocket.accept()
+    bridge_manager.attach_ws(sess.bridge_id, websocket, client_label=label)
+    try:
+        while True:
+            msg = await websocket.receive_json()
+            mtype = msg.get("type")
+            if mtype == "ping":
+                bridge_manager.record_heartbeat(sess.bridge_id)
+                await websocket.send_json({"type": "pong"})
+            elif mtype == "tool_response" and msg.get("request_id"):
+                bridge_manager.resolve_response(sess.bridge_id, str(msg["request_id"]), msg)
+    except WebSocketDisconnect:
+        bridge_manager.detach_ws(sess.bridge_id)
+    except Exception:
+        bridge_manager.detach_ws(sess.bridge_id)
+
+
 @router.post("/test")
-async def test_database_connection(req: ConnectorCredentialsRequest):
+async def test_database_connection(req: ConnectorCredentialsRequest, request: Request):
     db_type = _validate_db_type(req.db_type)
     args = _build_connect_args(req, db_type)
     try:
-        res = await call_mcp_tool(db_type, "test_connection", args)
+        if req.bridge_id:
+            owner_token = extract_session_token(request)
+            res = await bridge_manager.call_tool(req.bridge_id, owner_token, "test_connection", args)
+        else:
+            res = await call_mcp_tool(db_type, "test_connection", args)
         return {
             "connected": True,
             "db_type": db_type,
@@ -264,7 +345,10 @@ async def connect_database_endpoint(
     args = _build_connect_args(req, db_type, connection_id=connection_id)
 
     try:
-        res = await call_mcp_tool(db_type, "connect_database", args)
+        if req.bridge_id:
+            res = await bridge_manager.call_tool(req.bridge_id, owner_token, "connect_database", args)
+        else:
+            res = await call_mcp_tool(db_type, "connect_database", args)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=redact_secrets(str(exc), req.password))
 
@@ -528,24 +612,59 @@ async def import_data_endpoint(
     if not table_list:
         raise HTTPException(status_code=400, detail="Select at least one table or collection to import.")
 
-    graph_payload = {
-        "connection_id": connection_id,
-        "db_type": conn_rec.db_type,
-        "database": payload.database,
-        "schema": payload.schema_name,
-        "tables": table_list,
-        "max_rows": payload.max_rows or settings.MCP_MAX_IMPORT_ROWS,
-    }
-    try:
+    cfg = decrypt_credentials(conn_rec.encrypted_config)
+    bridge_id = cfg.get("bridge_id")
+    imported_files = []
+    if bridge_id:
+        os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+        for tbl in table_list:
+            try:
+                res = await bridge_manager.call_tool(
+                    bridge_id,
+                    conn_rec.owner_token,
+                    "import_table",
+                    {
+                        "connection_id": connection_id,
+                        "table": tbl,
+                        "database": payload.database,
+                        "schema": payload.schema_name,
+                        "max_rows": payload.max_rows or settings.MCP_MAX_IMPORT_ROWS,
+                        "return_csv_content": True,
+                    },
+                    timeout_seconds=60.0,
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=redact_secrets(str(exc)))
+            csv_text = res.get("csv_content") or ""
+            dest_path = os.path.abspath(os.path.join(settings.UPLOAD_DIR, f"bridge_{uuid.uuid4().hex}.csv"))
+            with open(dest_path, "w", encoding="utf-8", newline="") as f:
+                f.write(csv_text)
+            imported_files.append({
+                "file_path": dest_path,
+                "original_filename": res.get("original_filename") or f"{tbl}.csv",
+                "rows_imported": res.get("rows_imported", 0),
+                "columns": res.get("columns", []),
+                "file_size_bytes": os.path.getsize(dest_path),
+            })
+    else:
+        graph_payload = {
+            "connection_id": connection_id,
+            "db_type": conn_rec.db_type,
+            "database": payload.database,
+            "schema": payload.schema_name,
+            "tables": table_list,
+            "max_rows": payload.max_rows or settings.MCP_MAX_IMPORT_ROWS,
+        }
         try:
-            graph_result = await mcp_import_graph.ainvoke(graph_payload)
-        except Exception:
-            await _ensure_mcp_connected(conn_rec)
-            graph_result = await mcp_import_graph.ainvoke(graph_payload)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=redact_secrets(str(exc)))
+            try:
+                graph_result = await mcp_import_graph.ainvoke(graph_payload)
+            except Exception:
+                await _ensure_mcp_connected(conn_rec)
+                graph_result = await mcp_import_graph.ainvoke(graph_payload)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=redact_secrets(str(exc)))
 
-    imported_files = graph_result.get("imported_files", [])
+        imported_files = graph_result.get("imported_files", [])
     if not imported_files:
         raise HTTPException(status_code=500, detail="No datasets were produced during MCP import.")
 

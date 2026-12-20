@@ -45,6 +45,23 @@ DataLens AI is a full-stack analytics and machine learning platform built with *
 > - Encrypted/cloud **Microsoft SQL Server** connections on Windows require **Microsoft ODBC Driver 18 for SQL Server**.
 > - Optional local test databases are defined in [`docker-compose.databases.yml`](docker-compose.databases.yml).
 
+### Connecting a Local Database to the Hosted Website
+
+A cloud server (e.g. Render) cannot directly reach `localhost` on your personal computer. DataLens AI supports three safe ways to connect:
+
+1. **Local Database Bridge (Recommended for PC-local databases):**
+   - In **Connect Database via MCP**, choose **B. Local Database (Bridge)** and click **Generate Bridge Token** (15-minute short-lived token).
+   - Run the outbound bridge on your PC (no inbound firewall ports required):
+     ```bash
+     python backend/datalens_bridge.py --server https://datalens-ai-api-main.onrender.com --token <BRIDGE_TOKEN>
+     ```
+   - Once the UI shows **Bridge Connected**, test and connect using `localhost` as normal. Click **Disconnect Bridge** when finished.
+2. **Guided ngrok TCP Tunnel (Optional):**
+   - Create a **read-only** database user first (never expose `root`).
+   - Run `ngrok tcp 3306` (MySQL), `ngrok tcp 5432` (PostgreSQL), `ngrok tcp 27017` (MongoDB), or `ngrok tcp 6379` (Redis), then paste the generated `0.tcp.*.ngrok.io` host and port. The tunnel stops immediately when you close ngrok.
+3. **Database File Upload:**
+   - Upload `.db`, `.sqlite`, `.sqlite3`, or `.duckdb` files directly under **C. Database File Upload**.
+
 ---
 
 ## Tech Stack

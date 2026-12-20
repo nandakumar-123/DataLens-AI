@@ -36,6 +36,23 @@ export interface ConnectorCredentialsPayload {
   sslmode?: string;
   use_ssl?: boolean;
   db?: number;
+  bridge_id?: string;
+}
+
+export interface BridgeSessionResponse {
+  bridge_id: string;
+  bridge_token: string;
+  owner_token: string;
+  expires_at: string;
+  expires_in_sec: number;
+}
+
+export interface BridgeStatusResponse {
+  bridge_id: string;
+  connected: boolean;
+  client_label?: string | null;
+  last_heartbeat?: string | null;
+  expires_at: string;
 }
 
 export interface TestConnectionResponse {
@@ -130,9 +147,13 @@ export const connectorsApi = {
     });
   },
 
-  testConnection: async (payload: ConnectorCredentialsPayload): Promise<TestConnectionResponse> => {
+  testConnection: async (
+    payload: ConnectorCredentialsPayload,
+    ownerToken?: string
+  ): Promise<TestConnectionResponse> => {
     return fetchApi('/connectors/test', {
       method: 'POST',
+      headers: ownerToken ? authHeader(ownerToken) : undefined,
       body: JSON.stringify(payload),
       timeoutMs: 15000,
     });
@@ -147,6 +168,33 @@ export const connectorsApi = {
       headers: ownerToken ? authHeader(ownerToken) : undefined,
       body: JSON.stringify(payload),
       timeoutMs: 15000,
+    });
+  },
+
+  createBridgeSession: async (ownerToken?: string): Promise<BridgeSessionResponse> => {
+    return fetchApi('/connectors/bridge/session', {
+      method: 'POST',
+      headers: ownerToken ? authHeader(ownerToken) : undefined,
+      timeoutMs: 15000,
+    });
+  },
+
+  getBridgeStatus: async (bridgeId: string, ownerToken: string): Promise<BridgeStatusResponse> => {
+    return fetchApi(`/connectors/bridge/${bridgeId}/status`, {
+      method: 'GET',
+      headers: authHeader(ownerToken),
+      timeoutMs: 10000,
+    });
+  },
+
+  disconnectBridge: async (
+    bridgeId: string,
+    ownerToken: string
+  ): Promise<{ disconnected: boolean; bridge_id: string }> => {
+    return fetchApi(`/connectors/bridge/${bridgeId}/disconnect`, {
+      method: 'POST',
+      headers: authHeader(ownerToken),
+      timeoutMs: 10000,
     });
   },
 
