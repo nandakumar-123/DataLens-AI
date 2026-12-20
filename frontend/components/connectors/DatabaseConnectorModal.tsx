@@ -80,6 +80,7 @@ interface ProviderMeta {
   defaultPort: number | null;
   accent: string;
   badge: string;
+  supportLabel: string;
   icon: typeof Database;
 }
 
@@ -177,6 +178,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 3306,
     accent: 'bg-sky-50 text-sky-700 border-sky-200',
     badge: 'Port 3306',
+    supportLabel: 'Cloud + Local Bridge',
     icon: Database,
   },
   {
@@ -187,6 +189,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 5432,
     accent: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     badge: 'Port 5432',
+    supportLabel: 'Cloud + Local Bridge',
     icon: Server,
   },
   {
@@ -197,6 +200,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: null,
     accent: 'bg-slate-100 text-slate-700 border-slate-300',
     badge: 'Local File',
+    supportLabel: 'File Upload',
     icon: HardDrive,
   },
   {
@@ -207,6 +211,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 1433,
     accent: 'bg-rose-50 text-rose-700 border-rose-200',
     badge: 'Port 1433',
+    supportLabel: 'Cloud + Local Bridge',
     icon: Box,
   },
   {
@@ -217,6 +222,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 3306,
     accent: 'bg-cyan-50 text-cyan-700 border-cyan-200',
     badge: 'Port 3306',
+    supportLabel: 'Cloud + Local Bridge',
     icon: Database,
   },
   {
@@ -227,6 +233,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 27017,
     accent: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     badge: 'Port 27017',
+    supportLabel: 'Cloud + Local Bridge',
     icon: Layers,
   },
   {
@@ -237,6 +244,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 6379,
     accent: 'bg-red-50 text-red-700 border-red-200',
     badge: 'Port 6379',
+    supportLabel: 'Cloud + Local Bridge',
     icon: Zap,
   },
   {
@@ -247,6 +255,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 8123,
     accent: 'bg-amber-50 text-amber-700 border-amber-200',
     badge: 'Port 8123',
+    supportLabel: 'Cloud + Local Bridge',
     icon: Cpu,
   },
   {
@@ -257,6 +266,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: null,
     accent: 'bg-yellow-50 text-yellow-800 border-yellow-200',
     badge: 'Embedded OLAP',
+    supportLabel: 'File Upload / Memory',
     icon: HardDrive,
   },
   {
@@ -267,6 +277,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 5432,
     accent: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     badge: 'Cloud SSL',
+    supportLabel: 'Cloud',
     icon: Cloud,
   },
   {
@@ -277,6 +288,7 @@ const PROVIDERS: ProviderMeta[] = [
     defaultPort: 5432,
     accent: 'bg-violet-50 text-violet-700 border-violet-200',
     badge: 'Cloud SSL',
+    supportLabel: 'Cloud',
     icon: Cloud,
   },
 ];
@@ -1044,6 +1056,9 @@ export function DatabaseConnectorModal({
                         </div>
                         <h4 className="text-sm font-bold text-gray-900">{prov.name}</h4>
                         <p className="text-xs text-gray-500 mt-1">{prov.description}</p>
+                        <span className="inline-block mt-2 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                          {prov.supportLabel}
+                        </span>
                       </div>
                       <Button
                         variant="primary"
