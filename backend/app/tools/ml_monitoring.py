@@ -121,8 +121,14 @@ def explain_single_prediction(
             continue
 
         perturbed = input_df.copy()
-        perturbed.loc[perturbed.index[0], f] = neutral_val
         try:
+            # Cast column to object before replacing with baseline neutral_val so Pandas 3.x
+            # strict dtypes (e.g. assigning string '2' or float 2.5 into int64) never crash.
+            if perturbed[f].dtype != object and type(neutral_val) is not type(row_dict[f]):
+                perturbed[f] = perturbed[f].astype(object)
+            elif pd.api.types.is_integer_dtype(perturbed[f].dtype) and isinstance(neutral_val, (float, str)):
+                perturbed[f] = perturbed[f].astype(object)
+            perturbed.loc[perturbed.index[0], f] = neutral_val
             if use_proba:
                 p_probs = pipeline.predict_proba(perturbed)[0]
                 alt_score = float(p_probs[target_idx])
