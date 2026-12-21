@@ -567,6 +567,9 @@ async def agent7_result(
 
     a7_state = json.loads(session.agent7_state_json)
 
+    sample_row: Dict[str, Any] = {}
+    input_features: List[str] = a7_state.get("raw_features") or a7_state.get("features") or []
+
     try:
         current_path = session.combined_dataset_path
         if session.agent2_state_json:
@@ -574,10 +577,43 @@ async def agent7_result(
             current_path = a2.get("current_path", current_path)
 
         if current_path and os.path.exists(current_path):
-            df = load_dataframe(current_path, nrows=1).fillna("")
-            a7_state["sample_row"] = df.iloc[0].to_dict()
+            df = load_dataframe(current_path, nrows=20)
+            if not df.empty:
+                target_cols = [c for c in input_features if c in df.columns] or list(df.columns)
+                complete_rows = df.dropna(subset=target_cols)
+                if not complete_rows.empty:
+                    sample_row = complete_rows.iloc[0].to_dict()
+                else:
+                    for col in df.columns:
+                        non_null = df[col].dropna()
+                        sample_row[col] = non_null.iloc[0] if not non_null.empty else ""
     except Exception:
         pass
+
+    # Fallback to persisted training baseline_profile so autofill always has real values
+    # even when the original dataset file has nulls or is unavailable after restart.
+    baseline_profiles = (a7_state.get("baseline_profile") or {}).get("feature_profiles") or {}
+    for col in input_features:
+        val = sample_row.get(col)
+        is_blank = val is None or (isinstance(val, float) and np.isnan(val)) or (isinstance(val, str) and val.strip() == "")
+        if not is_blank:
+            continue
+        prof = baseline_profiles.get(col)
+        if not prof:
+            continue
+        if prof.get("type") == "numeric":
+            fallback = prof.get("median") if prof.get("median") is not None else prof.get("mean")
+            if fallback is not None:
+                sample_row[col] = fallback
+        elif prof.get("type") == "categorical":
+            mode_val = prof.get("mode")
+            if mode_val not in (None, ""):
+                sample_row[col] = mode_val
+            elif prof.get("known_categories"):
+                sample_row[col] = prof["known_categories"][0]
+
+    if sample_row:
+        a7_state["sample_row"] = sample_row
 
     return sanitize_for_json(a7_state)
 

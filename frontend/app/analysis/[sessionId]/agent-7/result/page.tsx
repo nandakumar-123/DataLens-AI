@@ -51,6 +51,60 @@ export default function Agent7ResultPage() {
     }))
   );
 
+  const buildDefaultInputs = (res: any): { inputs: Record<string, string>; whatIf: Record<string, number> } => {
+    const inputFeatures: string[] = res?.raw_features?.length ? res.raw_features : (res?.features || []);
+    const profiles: Record<string, any> = res?.baseline_profile?.feature_profiles || {};
+    const inputs: Record<string, string> = {};
+    const whatIf: Record<string, number> = {};
+
+    inputFeatures.forEach((f: string) => {
+      const sampleVal = res?.sample_row?.[f];
+      const hasSample = sampleVal !== undefined && sampleVal !== null && String(sampleVal).trim() !== '';
+      const prof = profiles[f];
+
+      if (hasSample) {
+        inputs[f] = String(sampleVal);
+        const numVal = Number(sampleVal);
+        if (typeof sampleVal === 'number' && !isNaN(numVal)) {
+          whatIf[f] = numVal;
+        } else if (prof?.type === 'numeric' && !isNaN(numVal)) {
+          whatIf[f] = numVal;
+        }
+      } else if (prof?.type === 'numeric' && (prof.median !== undefined || prof.mean !== undefined)) {
+        const numVal = Number(prof.median ?? prof.mean);
+        inputs[f] = String(Number.isFinite(numVal) ? Number(numVal.toFixed(4)) : 0);
+        if (Number.isFinite(numVal)) whatIf[f] = numVal;
+      } else if (prof?.type === 'categorical' && (prof.mode || prof.known_categories?.length)) {
+        inputs[f] = String(prof.mode || prof.known_categories[0]);
+      } else {
+        inputs[f] = '';
+      }
+    });
+
+    return { inputs, whatIf };
+  };
+
+  const handleAutoFillSample = () => {
+    if (!data) return;
+    const { inputs, whatIf } = buildDefaultInputs(data);
+    setFeatureInputs(inputs);
+    setWhatIfValues(whatIf);
+    setPredictError('');
+  };
+
+  const handleClearInputs = () => {
+    if (!data) return;
+    const inputFeatures: string[] = data.raw_features?.length ? data.raw_features : (data.features || []);
+    const cleared: Record<string, string> = {};
+    inputFeatures.forEach((f: string) => {
+      cleared[f] = '';
+    });
+    setFeatureInputs(cleared);
+    setPredictError('');
+    setPredictionResult(null);
+    setLocalShap(null);
+  };
+
   useEffect(() => {
     let mounted = true;
     const loadResult = async (attempt = 0) => {
@@ -61,23 +115,9 @@ export default function Agent7ResultPage() {
           setData(res);
           setErrorMessage('');
 
-          const inputFeatures: string[] = res.raw_features?.length ? res.raw_features : (res.features || []);
-          if (inputFeatures.length > 0) {
-            const initInputs: Record<string, string> = {};
-            const initWhatIf: Record<string, number> = {};
-            inputFeatures.forEach((f: string) => {
-              if (res.sample_row && res.sample_row[f] !== undefined) {
-                initInputs[f] = String(res.sample_row[f]);
-                if (typeof res.sample_row[f] === 'number' && !isNaN(res.sample_row[f])) {
-                  initWhatIf[f] = Number(res.sample_row[f]);
-                }
-              } else {
-                initInputs[f] = '';
-              }
-            });
-            setFeatureInputs(initInputs);
-            setWhatIfValues(initWhatIf);
-          }
+          const { inputs, whatIf } = buildDefaultInputs(res);
+          setFeatureInputs(inputs);
+          setWhatIfValues(whatIf);
 
           setLoading(false);
         }
@@ -99,8 +139,14 @@ export default function Agent7ResultPage() {
     return () => { mounted = false; };
   }, [sessionId]);
 
+  const getActiveBestModel = () => data?.best_model || data?.trained_models?.[0] || null;
+
   const handleSimulateWhatIf = async () => {
-    if (!data?.best_model) return;
+    const activeBest = getActiveBestModel();
+    if (!activeBest) {
+      setPredictError('No trained model is available to simulate.');
+      return;
+    }
     const inputFeatures: string[] = data.raw_features?.length ? data.raw_features : (data.features || []);
     const payload: Record<string, any> = {};
     for (const f of inputFeatures) {
@@ -108,12 +154,12 @@ export default function Agent7ResultPage() {
         payload[f] = whatIfValues[f];
       } else {
         const val = (featureInputs[f] ?? '').trim();
-        payload[f] = val !== '' && !isNaN(Number(val)) ? Number(val) : val;
+        payload[f] = val !== '' && !isNaN(Number(val)) ? Number(val) : (val === '' ? null : val);
       }
     }
     setIsSimulating(true);
     try {
-      const res = await analysisApi.agent7Predict(sessionId, data.best_model.model_id, payload);
+      const res = await analysisApi.agent7Predict(sessionId, activeBest.model_id, payload);
       setWhatIfResult(res);
     } catch (err: any) {
       setPredictError(err?.message || 'What-If simulation failed.');
@@ -123,11 +169,12 @@ export default function Agent7ResultPage() {
   };
 
   const handleLoadErrorAnalysis = async () => {
-    if (!data?.best_model) return;
+    const activeBest = getActiveBestModel();
+    if (!activeBest) return;
     setLoadingErrorAnalysis(true);
     setErrorAnalysisMsg('');
     try {
-      const res = await analysisApi.getAgent7ErrorAnalysis(sessionId, data.best_model.model_id, 15);
+      const res = await analysisApi.getAgent7ErrorAnalysis(sessionId, activeBest.model_id, 15);
       setErrorAnalysis(res);
     } catch (err: any) {
       setErrorAnalysisMsg(err?.message || 'Unable to compute error analysis.');
@@ -137,8 +184,13 @@ export default function Agent7ResultPage() {
   };
 
   const handlePredict = async () => {
-    if (!data?.best_model) return;
+    const activeBest = getActiveBestModel();
+    if (!activeBest) {
+      setPredictError('No trained model is available for prediction.');
+      return;
+    }
     const inputFeatures: string[] = data.raw_features?.length ? data.raw_features : (data.features || []);
+    const profiles: Record<string, any> = data?.baseline_profile?.feature_profiles || {};
 
     const payload: Record<string, any> = {};
     for (const f of inputFeatures) {
@@ -147,12 +199,14 @@ export default function Agent7ResultPage() {
         payload[f] = null;
         continue;
       }
-      // Strict type checking based on sample data
-      if (data.sample_row && typeof data.sample_row[f] === 'number' && isNaN(Number(val))) {
+      const isExpectedNumeric =
+        (data.sample_row && typeof data.sample_row[f] === 'number') ||
+        profiles[f]?.type === 'numeric';
+      if (isExpectedNumeric && isNaN(Number(val))) {
         setPredictError(`"${val}" is invalid. Please enter a valid number for ${f}.`);
         return;
       }
-      payload[f] = !isNaN(Number(val)) ? Number(val) : val;
+      payload[f] = isExpectedNumeric || !isNaN(Number(val)) ? Number(val) : val;
     }
 
     setIsPredicting(true);
@@ -161,11 +215,11 @@ export default function Agent7ResultPage() {
     setLocalShap(null);
 
     try {
-      const result = await analysisApi.agent7Predict(sessionId, data.best_model.model_id, payload);
+      const result = await analysisApi.agent7Predict(sessionId, activeBest.model_id, payload);
       setPredictionResult(result);
       setLoadingLocalShap(true);
       try {
-        const shapRes = await analysisApi.agent7ExplainLocal(sessionId, data.best_model.model_id, payload);
+        const shapRes = await analysisApi.agent7ExplainLocal(sessionId, activeBest.model_id, payload);
         setLocalShap(shapRes);
       } catch (shapErr: any) {
         setLocalShap({ supported: false, reason: shapErr.message || 'Local SHAP unavailable' });
@@ -822,14 +876,34 @@ export default function Agent7ResultPage() {
                     <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-indigo-500 to-purple-500"></div>
                     <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50/50 rounded-full blur-3xl pointer-events-none -translate-y-1/2 translate-x-1/4"></div>
                     
-                    <p className="text-slate-500 mb-10 text-center max-w-2xl mx-auto font-medium text-[15px]">
-                      Adjust the feature values below and run them through the trained <span className="text-indigo-600 font-bold bg-indigo-50 px-2 py-0.5 rounded-md">{bestModel?.name}</span> pipeline to generate a real-time prediction.
+                    <p className="text-slate-500 mb-6 text-center max-w-2xl mx-auto font-medium text-[15px]">
+                      Sample values are auto-filled from your dataset so you can test <span className="text-indigo-600 font-bold bg-indigo-50 px-2 py-0.5 rounded-md">{bestModel?.name}</span> immediately, or edit any field manually.
                     </p>
+
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 mb-8 relative z-10">
+                      <button
+                        type="button"
+                        onClick={handleAutoFillSample}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors"
+                      >
+                        Auto-Fill Sample Values
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearInputs}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition-colors"
+                      >
+                        Clear All
+                      </button>
+                    </div>
                     
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6 mb-12 relative z-10">
                       {(data.raw_features?.length ? data.raw_features : data.features).map((feature: string) => {
-                        const rawVal = featureInputs[feature] || '';
+                        const rawVal = featureInputs[feature] ?? '';
                         const isNumericInput = rawVal !== '' && !isNaN(Number(rawVal));
+                        const prof = data?.baseline_profile?.feature_profiles?.[feature];
+                        const knownCats: string[] = Array.isArray(prof?.known_categories) ? prof.known_categories : [];
+                        const listId = `dl-cats-${feature.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
                         return (
                           <div key={feature} className="group">
                             <div className="flex items-center justify-between mb-2">
@@ -857,11 +931,19 @@ export default function Agent7ResultPage() {
                             </div>
                             <input
                               type="text"
+                              list={knownCats.length > 0 ? listId : undefined}
                               className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-3.5 text-slate-800 font-medium focus:bg-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-400 transition-all outline-none shadow-sm"
                               value={rawVal}
                               onChange={(e) => setFeatureInputs({ ...featureInputs, [feature]: e.target.value })}
                               placeholder={`Enter ${feature}...`}
                             />
+                            {knownCats.length > 0 && (
+                              <datalist id={listId}>
+                                {knownCats.slice(0, 25).map((cat) => (
+                                  <option key={cat} value={cat} />
+                                ))}
+                              </datalist>
+                            )}
                           </div>
                         );
                       })}
