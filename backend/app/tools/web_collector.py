@@ -35,6 +35,18 @@ def _clean_col(col: Any) -> str:
     return s[:64] or "column"
 
 
+def _make_unique_cols(cols: List[Any]) -> List[str]:
+    """Cleans column names and guarantees uniqueness so pd.concat never raises InvalidIndexError."""
+    seen: Dict[str, int] = {}
+    out: List[str] = []
+    for c in cols:
+        base = _clean_col(c)
+        count = seen.get(base, 0)
+        seen[base] = count + 1
+        out.append(base if count == 0 else f"{base}_{count + 1}")
+    return out
+
+
 def _fetch_safe_get(url: str, params: Dict[str, Any] | None = None, timeout: float = 12.0) -> httpx.Response:
     """Fetches an external HTTP/HTTPS resource with per-hop SSRF validation and bounded body size."""
     current_url = url
@@ -110,7 +122,7 @@ def _search_wikipedia_tables(topic: str, limit_pages: int = 3) -> List[Tuple[str
         for tbl in tables:
             if isinstance(tbl.columns, pd.MultiIndex):
                 tbl.columns = ["_".join(str(x) for x in tup if str(x) != "nan") for tup in tbl.columns]
-            tbl.columns = [_clean_col(c) for c in tbl.columns]
+            tbl.columns = _make_unique_cols(list(tbl.columns))
             tbl = tbl.dropna(how="all").dropna(axis=1, how="all")
             if len(tbl) >= 3 and len(tbl.columns) >= 2:
                 results.append((title, page_url, tbl))
