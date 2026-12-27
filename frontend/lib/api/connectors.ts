@@ -1,4 +1,4 @@
-import { fetchApi } from './client';
+import { fetchApi, resolveApiBaseUrl } from './client';
 
 export type DbProviderType =
   | 'mysql'
@@ -169,6 +169,10 @@ export const connectorsApi = {
       body: JSON.stringify(payload),
       timeoutMs: 15000,
     });
+  },
+
+  getBridgeDownloadUrl: (): string => {
+    return `${resolveApiBaseUrl()}/connectors/bridge/download`;
   },
 
   createBridgeSession: async (ownerToken?: string): Promise<BridgeSessionResponse> => {

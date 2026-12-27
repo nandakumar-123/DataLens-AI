@@ -472,7 +472,7 @@ export function DatabaseConnectorModal({
 
   const backendServerBase = resolveApiBaseUrl().replace(/\/api\/?$/, '');
   const bridgeCliCommand = bridgeSession
-    ? `python backend/datalens_bridge.py --server ${backendServerBase} --token ${bridgeSession.bridge_token}`
+    ? `python datalens_bridge.py --server ${backendServerBase} --token ${bridgeSession.bridge_token}`
     : '';
 
   const handleCreateBridgeSession = async () => {
@@ -1228,9 +1228,29 @@ export function DatabaseConnectorModal({
                   </div>
 
                   {bridgeSession && !bridgeStatus?.connected && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={connectorsApi.getBridgeDownloadUrl()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition-colors"
+                        >
+                          <Upload className="w-3.5 h-3.5 rotate-180" />
+                          <span>1. Download Bridge (.zip)</span>
+                        </a>
+                        <span className="text-[11px] text-gray-600">
+                          Works for anyone — no GitHub clone needed.
+                        </span>
+                      </div>
                       <p className="text-gray-700">
-                        Run this command in your PC terminal (inside your <code className="font-mono">Ai_Data_Analiser</code> folder with <code className="font-mono">.venv</code> active):
+                        <strong>2.</strong> Extract the ZIP, open a terminal inside it, and run once:{' '}
+                        <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200">
+                          pip install -r requirements_bridge.txt
+                        </code>
+                      </p>
+                      <p className="text-gray-700">
+                        <strong>3.</strong> Paste and run this command in that same folder:
                       </p>
                       <div className="flex items-center gap-2 bg-slate-900 text-emerald-300 p-2.5 rounded-lg font-mono text-[11px] overflow-x-auto">
                         <span className="flex-1 whitespace-nowrap">{bridgeCliCommand}</span>

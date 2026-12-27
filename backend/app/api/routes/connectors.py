@@ -1,10 +1,13 @@
+import io
 import os
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -251,6 +254,72 @@ async def get_connection_mcp_resources(
     conn_rec = _get_authorized_connection(connection_id, request, db)
     resources = await list_mcp_resources(conn_rec.db_type)
     return {"db_type": conn_rec.db_type, "resources": resources}
+
+
+@router.get("/bridge/download")
+async def download_local_bridge_bundle():
+    """Returns a standalone, self-contained ZIP bundle so any user can run the Local Database Bridge without cloning the repo."""
+    backend_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+    files_to_bundle = [
+        ("datalens_bridge.py", "datalens_bridge.py"),
+        ("app/mcp/security.py", "app/mcp/security.py"),
+        ("app/mcp/adapters/base.py", "app/mcp/adapters/base.py"),
+        ("app/mcp/adapters/registry.py", "app/mcp/adapters/registry.py"),
+        ("app/mcp/adapters/sql_adapters.py", "app/mcp/adapters/sql_adapters.py"),
+        ("app/mcp/adapters/nosql_adapters.py", "app/mcp/adapters/nosql_adapters.py"),
+    ]
+    config_shim = (
+        "import os\n\n"
+        "class _BridgeSettings:\n"
+        "    UPLOAD_DIR = os.environ.get('DATALENS_UPLOAD_DIR', './data/uploads')\n"
+        "    MCP_MAX_IMPORT_ROWS = int(os.environ.get('MCP_MAX_IMPORT_ROWS', '100000'))\n\n"
+        "settings = _BridgeSettings()\n"
+    )
+    requirements_bridge = (
+        "websockets>=12.0\n"
+        "polars>=1.0.0\n"
+        "# Install ONLY the driver for the local database you use:\n"
+        "pymysql>=1.1.0          # MySQL / MariaDB\n"
+        "psycopg2-binary>=2.9.9  # PostgreSQL\n"
+        "pymongo>=4.6.0          # MongoDB\n"
+        "redis>=5.0.0            # Redis\n"
+        "clickhouse-connect>=0.7 # ClickHouse\n"
+        "duckdb>=1.0.0           # DuckDB\n"
+    )
+    readme_txt = (
+        "DataLens AI — Standalone Local Database Bridge\n"
+        "==============================================\n\n"
+        "No GitHub clone needed! Anyone can run this bridge to connect a PC-local\n"
+        "database securely to hosted DataLens AI.\n\n"
+        "Steps:\n"
+        "1. Extract this ZIP anywhere on your computer.\n"
+        "2. Open a terminal inside the extracted folder and install dependencies:\n"
+        "     pip install -r requirements_bridge.txt\n"
+        "3. Paste and run the command shown in DataLens AI (Connect Database -> Local Bridge):\n"
+        "     python datalens_bridge.py --server https://datalens-ai-api-main.onrender.com --token <YOUR_TOKEN>\n\n"
+        "Keep the terminal window open while analyzing. Close it anytime to disconnect.\n"
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("app/__init__.py", "")
+        zf.writestr("app/config/__init__.py", "")
+        zf.writestr("app/config/config.py", config_shim)
+        zf.writestr("app/mcp/__init__.py", "")
+        zf.writestr("app/mcp/adapters/__init__.py", "")
+        for rel_src, arc_name in files_to_bundle:
+            full_src = os.path.join(backend_root, rel_src)
+            if os.path.exists(full_src):
+                zf.write(full_src, arcname=arc_name)
+        zf.writestr("requirements_bridge.txt", requirements_bridge)
+        zf.writestr("README_BRIDGE.txt", readme_txt)
+    buf.seek(0)
+
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="datalens-bridge.zip"'},
+    )
 
 
 @router.post("/bridge/session")
