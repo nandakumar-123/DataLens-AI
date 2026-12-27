@@ -51,9 +51,13 @@ A cloud server (e.g. Render) cannot directly reach `localhost` on your personal 
 
 1. **Local Database Bridge (Recommended for PC-local databases):**
    - In **Connect Database via MCP**, choose **B. Local Database (Bridge)** and click **Generate Bridge Token** (15-minute short-lived token).
-   - Run the outbound bridge on your PC (no inbound firewall ports required):
+   - Click **Download Bridge (.zip)**, extract it anywhere, and install once:
      ```bash
-     python backend/datalens_bridge.py --server https://datalens-ai-api-main.onrender.com --token <BRIDGE_TOKEN>
+     pip install -r requirements_bridge.txt
+     ```
+   - Run the generated command inside that extracted folder (no GitHub clone or inbound firewall ports required):
+     ```bash
+     python datalens_bridge.py --server https://datalens-ai-api-main.onrender.com --token <BRIDGE_TOKEN>
      ```
    - Once the UI shows **Bridge Connected**, test and connect using `localhost` as normal. Click **Disconnect Bridge** when finished.
 2. **Guided ngrok TCP Tunnel (Optional):**

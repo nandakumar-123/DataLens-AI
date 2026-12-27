@@ -1227,47 +1227,64 @@ export function DatabaseConnectorModal({
                     )}
                   </div>
 
-                  {bridgeSession && !bridgeStatus?.connected && (
-                    <div className="space-y-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <a
-                          href={connectorsApi.getBridgeDownloadUrl()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition-colors"
-                        >
-                          <Upload className="w-3.5 h-3.5 rotate-180" />
-                          <span>1. Download Bridge (.zip)</span>
-                        </a>
-                        <span className="text-[11px] text-gray-600">
-                          Works for anyone — no GitHub clone needed.
-                        </span>
+                  {!bridgeStatus?.connected && (
+                    <div className="space-y-2.5 pt-2 border-t border-emerald-200/70">
+                      <div className="grid grid-cols-1 gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0">1</span>
+                          <a
+                            href={connectorsApi.getBridgeDownloadUrl()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition-colors"
+                          >
+                            <Upload className="w-3.5 h-3.5 rotate-180" />
+                            <span>Download Bridge (.zip)</span>
+                          </a>
+                          <span className="text-[11px] text-gray-600">
+                            Extract anywhere on your PC (no GitHub repo needed).
+                          </span>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0 mt-0.5">2</span>
+                          <p className="text-gray-700">
+                            Open a terminal inside the extracted folder and install once:{' '}
+                            <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200">
+                              pip install -r requirements_bridge.txt
+                            </code>
+                          </p>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0 mt-0.5">3</span>
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <p className="text-gray-700">
+                              {bridgeSession
+                                ? 'Paste and run this command in that same folder:'
+                                : 'Click Generate Bridge Token above to get your run command.'}
+                            </p>
+                            {bridgeSession && (
+                              <div className="flex items-center gap-2 bg-slate-900 text-emerald-300 p-2.5 rounded-lg font-mono text-[11px] overflow-x-auto">
+                                <span className="flex-1 whitespace-nowrap">{bridgeCliCommand}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(bridgeCliCommand);
+                                    setCopiedBridgeCmd(true);
+                                    setTimeout(() => setCopiedBridgeCmd(false), 2000);
+                                  }}
+                                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-white shrink-0"
+                                  aria-label="Copy bridge command"
+                                >
+                                  {copiedBridgeCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <p className="text-gray-700">
-                        <strong>2.</strong> Extract the ZIP, open a terminal inside it, and run once:{' '}
-                        <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200">
-                          pip install -r requirements_bridge.txt
-                        </code>
-                      </p>
-                      <p className="text-gray-700">
-                        <strong>3.</strong> Paste and run this command in that same folder:
-                      </p>
-                      <div className="flex items-center gap-2 bg-slate-900 text-emerald-300 p-2.5 rounded-lg font-mono text-[11px] overflow-x-auto">
-                        <span className="flex-1 whitespace-nowrap">{bridgeCliCommand}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(bridgeCliCommand);
-                            setCopiedBridgeCmd(true);
-                            setTimeout(() => setCopiedBridgeCmd(false), 2000);
-                          }}
-                          className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-white shrink-0"
-                          aria-label="Copy bridge command"
-                        >
-                          {copiedBridgeCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
-                      <p className="text-[11px] text-gray-500">
+                      <p className="text-[11px] text-gray-500 pl-7">
                         Short-lived token expires in 15 minutes. No inbound firewall ports required; queries run in read-only mode on your PC.
                       </p>
                     </div>
