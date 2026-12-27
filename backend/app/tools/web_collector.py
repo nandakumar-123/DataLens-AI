@@ -68,9 +68,14 @@ def _fetch_safe_get(url: str, params: Dict[str, Any] | None = None, timeout: flo
                     if total > MAX_WEB_RESPONSE_BYTES:
                         raise ValueError("Remote response exceeded maximum allowed size (5 MB).")
                     chunks.append(chunk)
+                clean_headers = {
+                    k: v
+                    for k, v in resp.headers.items()
+                    if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
+                }
                 return httpx.Response(
                     status_code=resp.status_code,
-                    headers=resp.headers,
+                    headers=clean_headers,
                     content=b"".join(chunks),
                     request=resp.request,
                 )
