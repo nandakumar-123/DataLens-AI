@@ -20,10 +20,22 @@ import tempfile
 from typing import Any, Dict
 from urllib.parse import quote, urlparse
 
-# Ensure backend/ is on sys.path when invoked from repo root or backend/
+# Ensure the project root containing the `app` package is on sys.path, whether
+# this script lives in `backend/` (zip root) or inside the `app/` package dir.
 _HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_PARENT = os.path.dirname(_HERE)
+for _candidate in (_HERE, _PARENT):
+    if os.path.isdir(os.path.join(_candidate, "app")):
+        if _candidate != _HERE:
+            # Remove script dir (e.g. `app/`) so subpackages like `app/mcp/`
+            # do not shadow third-party packages like `mcp`.
+            sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _HERE]
+        if _candidate not in sys.path:
+            sys.path.insert(0, _candidate)
+        break
+else:
+    if _HERE not in sys.path:
+        sys.path.insert(0, _HERE)
 
 import websockets  # noqa: E402
 from app.mcp.adapters.registry import create_adapter  # noqa: E402
