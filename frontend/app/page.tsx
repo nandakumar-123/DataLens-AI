@@ -344,10 +344,10 @@ export default function Home() {
           </button>
         </div>
 
-        {/* Smooth scroll-linked reading progress line */}
-        <div className="h-[2px] w-full bg-transparent overflow-hidden" aria-hidden="true">
+        {/* Smooth scroll-linked colorful progress line */}
+        <div className="h-[3px] w-full bg-transparent overflow-hidden" aria-hidden="true">
           <div
-            className="h-full origin-left bg-gradient-to-r from-[#2563EB] via-[#1D4ED8] to-[#7C3AED] transition-transform duration-75"
+            className="h-full origin-left bg-gradient-to-r from-[#2563EB] via-[#7C3AED] via-[#EC4899] to-[#06B6D4] transition-transform duration-75"
             style={{ transform: `scaleX(${scrollProgress})` }}
           />
         </div>
@@ -381,42 +381,56 @@ export default function Home() {
 
       <main>
         {/* 2. HERO SECTION (PRESERVING Hero3DShowcase 100% INTACT) */}
-        <section className="relative pt-10 sm:pt-14 pb-12 sm:pb-16 overflow-x-clip bg-gradient-to-b from-[#FFFFFF] via-[#FFFFFF] to-[#F7F9FC] border-b border-[#E5EAF1]">
+        <section className="relative pt-10 sm:pt-14 pb-12 sm:pb-16 overflow-x-clip bg-gradient-to-b from-[#FFFFFF] via-[#F8FAFF] to-[#F3F6FF] border-b border-[#E5EAF1]">
+          {/* Subtle animated dot grid */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 dl-hero-grid opacity-70 -z-0" />
+
+          {/* Colorful drifting aurora orbs */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-5xl h-[400px] rounded-full opacity-80 blur-3xl -z-10"
-            style={{
-              background:
-                'radial-gradient(circle at 40% 35%, rgba(37, 99, 235, 0.14), rgba(124, 58, 237, 0.10) 48%, rgba(255, 255, 255, 0) 76%)',
-            }}
+            className="pointer-events-none absolute -top-12 left-[12%] w-[420px] h-[420px] rounded-full blur-3xl opacity-75 animate-aurora-1 -z-0"
+            style={{ background: 'radial-gradient(circle, rgba(37,99,235,0.22) 0%, rgba(6,182,212,0.14) 45%, transparent 72%)' }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-8 right-[10%] w-[440px] h-[440px] rounded-full blur-3xl opacity-75 animate-aurora-2 -z-0"
+            style={{ background: 'radial-gradient(circle, rgba(124,58,237,0.22) 0%, rgba(236,72,153,0.16) 45%, transparent 72%)' }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-[520px] h-[280px] rounded-full blur-3xl opacity-65 animate-aurora-3 -z-0"
+            style={{ background: 'radial-gradient(circle, rgba(16,185,129,0.16) 0%, rgba(59,130,246,0.12) 50%, transparent 75%)' }}
           />
 
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center animate-fade-up">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[11px] sm:text-xs font-semibold uppercase tracking-[0.08em] mb-5">
-              <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>AI-Powered Data Intelligence Platform</span>
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/90 backdrop-blur-sm border border-[#DDD6FE] shadow-sm text-[#6D28D9] text-[11px] sm:text-xs font-semibold uppercase tracking-[0.08em] mb-5 animate-float-slow">
+              <Sparkles className="w-3.5 h-3.5 text-[#EC4899]" />
+              <span className="bg-clip-text text-transparent bg-gradient-to-r from-[#2563EB] via-[#7C3AED] to-[#EC4899]">
+                AI-Powered Data Intelligence Platform
+              </span>
             </div>
 
             <h1 className="text-[clamp(2.2rem,5.2vw,4.15rem)] font-extrabold text-[#101828] tracking-[-0.035em] leading-[1.06] max-w-4xl mx-auto mb-5">
               Turn Your Data Into{' '}
               <span
                 className="bg-clip-text text-transparent animate-gradient-text"
-                style={{ backgroundImage: 'linear-gradient(120deg, #2563EB, #7C3AED, #2563EB)' }}
+                style={{ backgroundImage: 'linear-gradient(120deg, #2563EB, #7C3AED, #EC4899, #06B6D4, #2563EB)' }}
               >
                 Intelligent Decisions.
               </span>
             </h1>
 
-            <p className="text-sm sm:text-base lg:text-lg text-[#667085] max-w-2xl mx-auto mb-7 leading-relaxed">
+            <p className="text-sm sm:text-base lg:text-lg text-[#475467] max-w-2xl mx-auto mb-7 leading-relaxed">
               Transform raw datasets into actionable insights with intelligent analytics, machine learning, forecasting, and explainable AI — all in one unified platform.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-10">
               <Link
                 href="/analysis"
-                className="relative overflow-hidden w-full sm:w-auto px-7 py-3 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm sm:text-base font-semibold rounded-xl shadow-md shadow-[#2563EB]/20 transition-all hover:-translate-y-0.5 flex items-center justify-center gap-2 group"
+                className="relative overflow-hidden w-full sm:w-auto px-7 py-3 text-white text-sm sm:text-base font-semibold rounded-xl transition-all hover:-translate-y-0.5 flex items-center justify-center gap-2 group animate-pulse-glow animate-gradient-text"
+                style={{ backgroundImage: 'linear-gradient(120deg, #2563EB, #7C3AED, #EC4899, #2563EB)' }}
               >
-                <span className="absolute inset-y-0 w-16 bg-white/15 skew-x-[-20deg] animate-shimmer-line pointer-events-none" />
+                <span className="absolute inset-y-0 w-16 bg-white/25 skew-x-[-20deg] animate-shimmer-line pointer-events-none" />
                 <span>Start Analysing</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </Link>
